@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111719">
+  <title>Kinetic Heliostat</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="physics.js"></script>
+  <script defer src="levels.js"></script>
+  <script defer src="game.js"></script>
+</head>
+<body>
+  <div class="ambient ambient-one" aria-hidden="true"></div>
+  <div class="ambient ambient-two" aria-hidden="true"></div>
+
+  <main class="app-shell">
+    <header class="topbar">
+      <a class="wordmark" href="#" data-screen="menu" aria-label="Kinetic Heliostat home">
+        <span class="wordmark-mark" aria-hidden="true">KH</span>
+        <span>KINETIC <b>HELIOSTAT</b></span>
+      </a>
+      <span class="topbar-status"><span class="status-light"></span> SOLAR ARRAY ONLINE</span>
+    </header>
+
+    <section class="screen menu-screen is-active" id="menu-screen" aria-labelledby="game-title">
+      <div class="menu-layout">
+        <div class="menu-copy">
+          <div class="eyebrow"><span class="eyebrow-line"></span> A MECHANICAL LIGHT PUZZLE</div>
+          <h1 id="game-title">KINETIC<br><span>HELIOSTAT</span></h1>
+          <p class="subtitle">A Wind-Powered Light Puzzle</p>
+          <p class="menu-description">Turn the sun's energy into a signal. Align the mirrors, guide the beam, and bring the old observatory back to life.</p>
+          <nav class="menu-actions" aria-label="Main menu">
+            <button class="menu-button primary-button" data-action="play"><span class="button-icon">▶</span> Play <span class="button-arrow">↗</span></button>
+            <button class="menu-button" data-action="levels"><span class="button-icon">◈</span> Level Selection <span class="button-arrow">↗</span></button>
+            <button class="menu-button" data-screen="how-to"><span class="button-icon">?</span> How to Play <span class="button-arrow">↗</span></button>
+            <button class="menu-button" data-screen="settings"><span class="button-icon">⚙</span> Settings <span class="button-arrow">↗</span></button>
+            <button class="menu-button" data-screen="credits"><span class="button-icon">✳</span> Credits <span class="button-arrow">↗</span></button>
+          </nav>
+          <div class="menu-footnote"><span>01</span> RESTORE THE LIGHT, ONE REFLECTION AT A TIME</div>
+        </div>
+        <div class="hero-visual" aria-hidden="true">
+          <div class="hero-orbit orbit-outer"></div>
+          <div class="hero-orbit orbit-inner"></div>
+          <div class="hero-sun"><span></span></div>
+          <div class="hero-ray ray-one"></div>
+          <div class="hero-ray ray-two"></div>
+          <div class="hero-ray ray-three"></div>
+          <div class="hero-mirror"><span></span></div>
+          <div class="hero-platform"></div>
+          <div class="hero-caption"><span class="caption-dot"></span> HELIOSTAT ARRAY <b>01 / 02</b></div>
+          <div class="hero-coordinate">37° 24' N<br>115° 48' W</div>
+        </div>
+      </div>
+      <div class="menu-footer"><span>FIELD NOTES&nbsp; / &nbsp;SOL 001</span><span>POWERED BY SUNLIGHT. GUIDED BY YOU.</span><span>EST. 2086</span></div>
+    </section>
+
+    <section class="screen content-screen" id="levels-screen" aria-labelledby="levels-title" hidden>
+      <div class="screen-heading">
+        <div class="eyebrow"><span class="eyebrow-line"></span> SELECT YOUR EXPEDITION</div>
+        <h2 id="levels-title">Choose a <span>level</span></h2>
+        <p>Each alignment brings the observatory closer to full power.</p>
+      </div>
+      <div class="level-grid" id="level-grid"></div>
+      <button class="text-button back-button" data-screen="menu"><span aria-hidden="true">←</span> Back to main menu</button>
+    </section>
+
+    <section class="screen content-screen" id="how-to-screen" aria-labelledby="how-to-title" hidden>
+      <div class="screen-heading">
+        <div class="eyebrow"><span class="eyebrow-line"></span> FIELD MANUAL / 01</div>
+        <h2 id="how-to-title">How to <span>play</span></h2>
+        <p>A little precision turns a beam of sunlight into a beacon.</p>
+      </div>
+      <div class="instruction-grid">
+        <article class="info-card"><span class="info-number">01</span><span class="info-symbol">◢</span><h3>Rotate the heliostat mirror</h3><p>Use the angle slider or the − / + controls. You can also use the left and right arrow keys.</p></article>
+        <article class="info-card"><span class="info-number">02</span><span class="info-symbol sunlight-symbol">☼</span><h3>Reflect sunlight toward the receiver</h3><p>Adjust the mirror until its reflected beam reaches the glowing receiver. Click a mirror in the level to select it.</p></article>
+        <article class="info-card"><span class="info-number">03</span><span class="info-symbol">◎</span><h3>Light every receiver</h3><p>Level 1 teaches the alignment. Level 2 asks you to guide two beams at once.</p></article>
+      </div>
+      <button class="text-button back-button" data-screen="menu"><span aria-hidden="true">←</span> Back to main menu</button>
+    </section>
+
+    <section class="screen content-screen" id="settings-screen" aria-labelledby="settings-title" hidden>
+      <div class="screen-heading">
+        <div class="eyebrow"><span class="eyebrow-line"></span> PERSONALIZE YOUR CONTROLS</div>
+        <h2 id="settings-title">Game <span>settings</span></h2>
+        <p>Your preferences are saved on this device.</p>
+      </div>
+      <div class="settings-panel">
+        <label class="setting-row" for="rotation-step">
+          <span><b>Rotation step</b><small>Angle change per keyboard tap or button press</small></span>
+          <select id="rotation-step">
+            <option value="2">Fine · 2°</option>
+            <option value="5">Standard · 5°</option>
+            <option value="10">Quick · 10°</option>
+            <option value="15">Rapid · 15°</option>
+          </select>
+        </label>
+        <label class="setting-row" for="motion-toggle">
+          <span><b>Ambient motion</b><small>Subtle animated sunlight and mechanical details</small></span>
+          <input class="toggle-input" type="checkbox" id="motion-toggle" checked>
+        </label>
+      </div>
+      <button class="text-button back-button" data-screen="menu"><span aria-hidden="true">←</span> Back to main menu</button>
+    </section>
+
+    <section class="screen content-screen" id="credits-screen" aria-labelledby="credits-title" hidden>
+      <div class="screen-heading">
+        <div class="eyebrow"><span class="eyebrow-line"></span> THE OBSERVATORY PROJECT</div>
+        <h2 id="credits-title">Made for the <span>curious</span></h2>
+        <p>A small puzzle about patience, geometry, and the light we share.</p>
+      </div>
+      <div class="credits-panel">
+        <div class="credits-emblem" aria-hidden="true">KH</div>
+        <p class="credits-title">KINETIC HELIOSTAT</p>
+        <p>Designed and built as a browser-based puzzle game.</p>
+        <div class="credits-rule"></div>
+        <p class="credits-meta">A WIND-POWERED LIGHT PUZZLE <span>·</span> 2086</p>
+      </div>
+      <button class="text-button back-button" data-screen="menu"><span aria-hidden="true">←</span> Back to main menu</button>
+    </section>
+
+    <section class="screen game-screen" id="game-screen" aria-label="Puzzle game" hidden>
+      <div class="game-topbar">
+        <button class="text-button" data-screen="levels"><span aria-hidden="true">←</span> Levels</button>
+        <div class="game-level-title"><span class="status-light"></span><span id="hud-level">LEVEL 01</span><b id="hud-name">BASIC ALIGNMENT</b></div>
+        <button class="icon-button" id="restart-button" title="Restart level" aria-label="Restart level">↻</button>
+      </div>
+      <div class="game-layout">
+        <div class="playfield-wrap">
+          <canvas id="game-canvas" width="960" height="540" aria-label="Puzzle field showing sunlight, mirrors, and receivers"></canvas>
+          <div class="canvas-key"><span class="key-swatch"></span> SUNLIGHT <span class="key-swatch reflected"></span> REFLECTED BEAM <span class="key-swatch target"></span> RECEIVER</div>
+        </div>
+        <aside class="control-panel">
+          <div class="panel-label">ALIGNMENT CONSOLE <span>● LIVE</span></div>
+          <h2 id="control-title">Mirror controls</h2>
+          <p class="control-description" id="control-description">Adjust the mirror to redirect sunlight.</p>
+          <div class="target-progress" id="target-progress" aria-live="polite"></div>
+          <div class="mirror-selector" id="mirror-selector"></div>
+          <div class="angle-readout"><span>REFLECTION ANGLE</span><b id="angle-value">0°</b></div>
+          <input class="angle-slider" id="angle-slider" type="range" min="-180" max="180" step="1" value="0" aria-label="Mirror angle">
+          <div class="range-labels"><span>−180°</span><span>0°</span><span>+180°</span></div>
+          <div class="rotate-controls">
+            <button class="rotate-button" id="rotate-left" aria-label="Rotate mirror counterclockwise">−</button>
+            <button class="rotate-button rotate-primary" id="rotate-right" aria-label="Rotate mirror clockwise">+</button>
+          </div>
+          <p class="keyboard-hint"><kbd>←</kbd><kbd>→</kbd> rotate selected mirror</p>
+          <div class="console-divider"></div>
+          <div class="objective-label">CURRENT OBJECTIVE</div>
+          <p class="objective-copy" id="objective-copy">Direct the beam to the receiver.</p>
+        </aside>
+      </div>
+      <div class="game-bottom"><span>HELIOSTAT ARRAY <b id="array-count">01 / 01</b></span><span>CLICK A MIRROR TO SELECT IT</span><span>WIND: <b>STEADY</b></span></div>
+    </section>
+  </main>
+
+  <div class="victory-overlay" id="victory-overlay" hidden>
+    <div class="victory-panel" role="dialog" aria-modal="true" aria-labelledby="victory-title">
+      <div class="victory-sun" aria-hidden="true">✦</div>
+      <div class="eyebrow"><span class="eyebrow-line"></span> ARRAY SYNCHRONIZED</div>
+      <h2 id="victory-title">Light <span>restored.</span></h2>
+      <p id="victory-copy">The receiver is active. The observatory is one step closer.</p>
+      <div class="victory-actions">
+        <button class="menu-button primary-button" id="victory-next">Continue <span class="button-arrow">↗</span></button>
+        <button class="text-button" data-screen="levels">Return to levels</button>
+      </div>
+    </div>
+  </div>
+</body>
+</html>
