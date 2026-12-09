@@ -62,6 +62,10 @@
         <p>Complete each objective to unlock the next of <b id="campaign-count">5</b> expeditions. Completed levels remain open for replay.</p>
       </div>
       <div class="level-grid" id="level-grid"></div>
+      <div class="campaign-tools">
+        <p id="rating-guide">One move is a discrete mirror adjustment or crank action. Silver and Gold require meeting both level-specific targets; every completion earns a medal.</p>
+        <button class="text-button record-reset" id="reset-records" type="button">Reset personal records</button>
+      </div>
       <button class="text-button back-button" data-screen="menu"><span aria-hidden="true">←</span> Back to main menu</button>
     </section>
 
@@ -226,10 +230,22 @@
   <div class="victory-overlay" id="victory-overlay" hidden>
     <div class="victory-panel" role="dialog" aria-modal="true" aria-labelledby="victory-title">
       <div class="victory-sun" aria-hidden="true">✦</div>
-      <div class="eyebrow"><span class="eyebrow-line"></span> ARRAY SYNCHRONIZED</div>
+      <div class="eyebrow"><span class="eyebrow-line"></span> <span id="victory-eyebrow">ARRAY SYNCHRONIZED</span></div>
       <h2 id="victory-title">Light <span>restored.</span></h2>
       <p id="victory-copy">The receiver is active. The observatory is one step closer.</p>
+      <div class="performance-result" id="performance-result" hidden>
+        <div class="performance-heading"><span>LEVEL RATING</span><b id="performance-rating">BRONZE</b></div>
+        <p id="performance-stats"></p>
+        <p class="record-notice" id="performance-record"></p>
+      </div>
+      <section class="campaign-summary" id="campaign-summary" aria-label="Campaign results" hidden>
+        <span>LEVELS COMPLETED</span>
+        <strong id="campaign-completed-total">5 / 5</strong>
+        <p>The observatory is fully powered.</p>
+      </section>
       <div class="victory-actions">
+        <button class="menu-button primary-button" id="campaign-replay" type="button" hidden>Replay campaign <span class="button-arrow">↻</span></button>
+        <button class="text-button" id="campaign-menu" type="button" data-screen="menu" hidden>Return to main menu</button>
         <button class="menu-button primary-button" id="victory-next">Continue <span class="button-arrow">↗</span></button>
         <button class="text-button" data-screen="levels">Return to levels</button>
       </div>

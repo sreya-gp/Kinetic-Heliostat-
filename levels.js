@@ -8,6 +8,10 @@
       description: "One mirror. One moving receiver. Hold the alignment and bring the observatory online.",
       objective: "Keep the moving collector illuminated for 3 seconds.",
       requiredIllumination: 3,
+      ratingTargets: {
+        gold: { timeSeconds: 60, moves: 5 },
+        silver: { timeSeconds: 120, moves: 9 }
+      },
       mechanics: {
         angleMin: -80,
         angleMax: 80,
@@ -54,6 +58,10 @@
       title: "Dual Light Challenge",
       description: "Two heliostats, two receivers. Align both beams to complete the array.",
       objective: "Light both receivers at the same time.",
+      ratingTargets: {
+        gold: { timeSeconds: 75, moves: 6 },
+        silver: { timeSeconds: 150, moves: 12 }
+      },
       mechanics: {
         angleMin: -80,
         angleMax: 80,
@@ -94,6 +102,10 @@
       description: "Track a vertically moving receiver while crosswinds build and fade.",
       objective: "Keep the moving collector illuminated for 3.5 seconds.",
       requiredIllumination: 3.5,
+      ratingTargets: {
+        gold: { timeSeconds: 100, moves: 6 },
+        silver: { timeSeconds: 180, moves: 12 }
+      },
       mechanics: {
         angleMin: -80,
         angleMax: 80,
@@ -142,6 +154,10 @@
       objective: "Keep both crossing beams on their receivers for 2 seconds.",
       objectiveMode: "simultaneousHold",
       requiredIllumination: 2,
+      ratingTargets: {
+        gold: { timeSeconds: 120, moves: 8 },
+        silver: { timeSeconds: 240, moves: 15 }
+      },
       mechanics: {
         angleMin: -80,
         angleMax: 80,
@@ -184,6 +200,10 @@
       objectiveMode: "singleHold",
       objectiveCondition: "GUST",
       requiredIllumination: 2.5,
+      ratingTargets: {
+        gold: { timeSeconds: 150, moves: 6 },
+        silver: { timeSeconds: 300, moves: 12 }
+      },
       mechanics: {
         angleMin: -80,
         angleMax: 80,

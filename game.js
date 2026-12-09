@@ -4,11 +4,13 @@
   const levels = window.KineticLevels;
   const physics = window.KineticPhysics;
   const storageKey = "kineticHeliostatProgress";
+  const recordsKey = "kineticHeliostatRecords";
   const settingsKey = "kineticHeliostatSettings";
   const canvas = document.querySelector("#game-canvas");
   const context = canvas.getContext("2d");
   const screens = Array.from(document.querySelectorAll(".screen"));
   const levelGrid = document.querySelector("#level-grid");
+  const resetRecordsButton = document.querySelector("#reset-records");
   const overlay = document.querySelector("#victory-overlay");
   const pauseOverlay = document.querySelector("#pause-overlay");
   const tutorialOverlay = document.querySelector("#tutorial-overlay");
@@ -57,6 +59,7 @@
   let animationFrame = 0;
   let lastFrameTime = 0;
   let progress = loadProgress();
+  let records = loadRecords();
   let settings = loadSettings();
   let audioContext = null;
   let masterGain = null;
@@ -64,6 +67,7 @@
   let tutorialStep = 0;
   let tutorialReturnTo = "menu";
   let tutorialPreviousFocus = null;
+  let sliderActionStart = null;
 
   function loadProgress() {
     try {
@@ -81,6 +85,74 @@
     } catch (error) {
       console.warn("Could not save game progress.", error);
     }
+  }
+
+  function loadRecords() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(recordsKey) || "{}");
+      const validRatings = ["BRONZE", "SILVER", "GOLD"];
+      const result = {};
+      Object.entries(saved).forEach(([id, record]) => {
+        const levelId = Number(id);
+        const levelExists = levels.some((level) => level.id === levelId);
+        if (!levelExists || !record ||
+          !Number.isFinite(record.bestTimeSeconds) || record.bestTimeSeconds < 0 ||
+          !Number.isInteger(record.bestMoves) || record.bestMoves < 0 ||
+          !validRatings.includes(record.bestRating)) return;
+        result[levelId] = {
+          bestTimeSeconds: record.bestTimeSeconds,
+          bestMoves: record.bestMoves,
+          bestRating: record.bestRating
+        };
+      });
+      return result;
+    } catch (error) {
+      console.warn("Could not read saved level records.", error);
+      return {};
+    }
+  }
+
+  function saveRecords() {
+    try {
+      localStorage.setItem(recordsKey, JSON.stringify(records));
+      return true;
+    } catch (error) {
+      console.warn("Could not save level records.", error);
+      return false;
+    }
+  }
+
+  function formatElapsedTime(seconds) {
+    const tenths = Math.round(seconds * 10);
+    const minutes = Math.floor(tenths / 600);
+    const wholeSeconds = Math.floor(tenths / 10) % 60;
+    const remainingTenths = tenths % 10;
+    return `${minutes}:${String(wholeSeconds).padStart(2, "0")}.${remainingTenths}`;
+  }
+
+  function calculateRating(level, elapsedSeconds, moves) {
+    const targets = level.ratingTargets;
+    if (elapsedSeconds <= targets.gold.timeSeconds && moves <= targets.gold.moves) return "GOLD";
+    if (elapsedSeconds <= targets.silver.timeSeconds && moves <= targets.silver.moves) return "SILVER";
+    return "BRONZE";
+  }
+
+  function saveLevelRecord(levelId, elapsedSeconds, moves, rating) {
+    const previous = records[levelId];
+    const ratingRank = { BRONZE: 1, SILVER: 2, GOLD: 3 };
+    const newBestTime = !previous || elapsedSeconds < previous.bestTimeSeconds;
+    const newBestRating = !previous || ratingRank[rating] > ratingRank[previous.bestRating];
+    records[levelId] = {
+      bestTimeSeconds: newBestTime ? elapsedSeconds : previous.bestTimeSeconds,
+      bestMoves: newBestTime ? moves : previous.bestMoves,
+      bestRating: newBestRating ? rating : previous.bestRating
+    };
+    if (!saveRecords()) {
+      if (previous) records[levelId] = previous;
+      else delete records[levelId];
+      return { newBestTime: false, newBestRating: false, saved: false };
+    }
+    return { newBestTime, newBestRating, saved: true };
   }
 
   function loadSettings() {
@@ -238,6 +310,7 @@
     document.querySelector("#campaign-count").textContent = String(levels.length);
     document.querySelector("#campaign-total").textContent =
       `01 / ${String(levels.length).padStart(2, "0")}`;
+    resetRecordsButton.disabled = Object.keys(records).length === 0;
     levels.forEach((level) => {
       const unlocked = isLevelUnlocked(level);
       const completed = progress.completed.includes(level.id);
@@ -254,10 +327,33 @@
         <h3>${level.title}</h3>
         <p>${level.description}</p>
         <p class="level-objective"><b>OBJECTIVE</b> ${level.objective}</p>
+        <p class="level-rating-target"><b>MEDAL TARGETS</b><span></span></p>
+        <p class="level-best"><b>BEST TIME</b><span class="best-time"></span><b>BEST MEDAL</b><span class="best-medal"></span></p>
         <span class="level-launch" aria-hidden="true">${unlocked ? (completed ? "↻ REPLAY" : "↗ PLAY") : "LOCKED"}</span>`;
+      const record = records[level.id];
+      const targets = level.ratingTargets;
+      card.querySelector(".level-rating-target span").textContent =
+        `Gold ≤ ${formatElapsedTime(targets.gold.timeSeconds)} / ${targets.gold.moves} moves · Silver ≤ ${formatElapsedTime(targets.silver.timeSeconds)} / ${targets.silver.moves} moves`;
+      card.querySelector(".best-time").textContent = record
+        ? `${formatElapsedTime(record.bestTimeSeconds)} · ${record.bestMoves} moves`
+        : "No record yet";
+      card.querySelector(".best-medal").textContent = record ? record.bestRating : "—";
       if (unlocked) card.addEventListener("click", () => startLevel(level.id, true));
       levelGrid.append(card);
     });
+  }
+
+  function resetPersonalRecords() {
+    if (Object.keys(records).length === 0 ||
+      !window.confirm("Reset all saved best times, move counts, and medals? Level unlocks will be kept.")) return;
+    const previous = records;
+    records = {};
+    if (!saveRecords()) {
+      records = previous;
+      window.alert("Personal records could not be reset. Check browser storage permissions and try again.");
+      return;
+    }
+    renderLevelCards();
   }
 
   function isLevelUnlocked(level) {
@@ -302,14 +398,22 @@
       objectiveStatus: "ALIGN BEAM",
       hintElapsed: 0,
       hintIndex: 0,
-      startedAt: performance.now()
+      elapsedSeconds: 0,
+      moves: 0
     };
+    sliderActionStart = null;
     isPaused = false;
     debugMode = false;
     debugToggle.textContent = "DEBUG: OFF";
     debugToggle.setAttribute("aria-pressed", "false");
     lastFrameTime = 0;
     pauseOverlay.hidden = true;
+    document.querySelector("#performance-result").hidden = true;
+    document.querySelector("#campaign-summary").hidden = true;
+    document.querySelector("#campaign-replay").hidden = true;
+    document.querySelector("#campaign-menu").hidden = true;
+    document.querySelector("#victory-next").hidden = false;
+    document.querySelector("#victory-overlay [data-screen='levels']").hidden = false;
     document.querySelector("#pause-button").textContent = "Ⅱ";
     document.querySelector("#pause-button").setAttribute("aria-label", "Pause game");
     document.querySelector("#hud-level").textContent = `LEVEL ${String(level.id).padStart(2, "0")}`;
@@ -387,13 +491,53 @@
     return Boolean(state) && !isPaused && !document.querySelector("#game-screen").hidden && overlay.hidden;
   }
 
-  function setMirrorTargetAngle(degrees) {
+  function recordMove() {
+    if (state && !state.solved) state.moves += 1;
+  }
+
+  function beginSliderAction(source) {
+    if (!canInteract() || sliderActionStart) return;
+    sliderActionStart = {
+      source,
+      mirrorIndex: state.selectedMirror,
+      angle: state.mirrors[state.selectedMirror].targetAngle,
+      counted: false
+    };
+  }
+
+  function finishSliderAction(source) {
+    if (!sliderActionStart || sliderActionStart.source !== source) return;
+    const action = sliderActionStart;
+    sliderActionStart = null;
+    const mirror = state && state.mirrors[action.mirrorIndex];
+    if (!action.counted && mirror &&
+      Math.abs(physics.radiansToDegrees(mirror.targetAngle - action.angle)) > 0.1) {
+      recordMove();
+    }
+  }
+
+  function handleSliderInput() {
+    if (!sliderActionStart) beginSliderAction("input");
+    const action = sliderActionStart;
+    setMirrorTargetAngle(Number(slider.value), false);
+    const mirror = state && action && state.mirrors[action.mirrorIndex];
+    if (!action || action.counted || !mirror ||
+      Math.abs(physics.radiansToDegrees(mirror.targetAngle - action.angle)) <= 0.1) return;
+    recordMove();
+    action.counted = true;
+  }
+
+  function setMirrorTargetAngle(degrees, countMove = true) {
     if (!canInteract()) return;
     const minimumDegrees = physics.radiansToDegrees(state.mirrors[state.selectedMirror].minimumAngle);
     const maximumDegrees = physics.radiansToDegrees(state.mirrors[state.selectedMirror].maximumAngle);
     const bounded = Math.max(minimumDegrees, Math.min(maximumDegrees, degrees));
     const mirror = state.mirrors[state.selectedMirror];
-    if (Math.abs(bounded - physics.radiansToDegrees(mirror.targetAngle)) > 0.1) playSound("mirror");
+    const changed = Math.abs(bounded - physics.radiansToDegrees(mirror.targetAngle)) > 0.1;
+    if (changed) {
+      playSound("mirror");
+      if (countMove) recordMove();
+    }
     mirror.targetAngle = bounded * Math.PI / 180;
     mirror.manualControl = true;
     slider.value = String(Math.round(bounded));
@@ -628,11 +772,19 @@
     playSound("complete");
     state.objectiveStatus = "COMPLETE";
     renderObjectiveStatus();
+    const elapsedSeconds = state.elapsedSeconds;
+    const moves = state.moves;
+    const rating = calculateRating(state.level, elapsedSeconds, moves);
+    const recordResult = saveLevelRecord(state.level.id, elapsedSeconds, moves, rating);
     if (!progress.completed.includes(state.level.id)) progress.completed.push(state.level.id);
     if (state.level.id === 1) progress.level2Unlocked = true;
     saveProgress();
     const isLast = state.level.id === levels.length;
-    document.querySelector("#victory-title").innerHTML = isLast ? "Array <span>restored.</span>" : "Light <span>restored.</span>";
+    document.querySelector("#victory-eyebrow").textContent =
+      isLast ? "CAMPAIGN COMPLETE" : "ARRAY SYNCHRONIZED";
+    document.querySelector("#victory-title").innerHTML = isLast
+      ? "Campaign <span>complete.</span>"
+      : "Light <span>restored.</span>";
     const completionSummary = state.level.objectiveMode === "simultaneousHold"
       ? `Both receivers stayed lit for ${state.level.requiredIllumination} seconds.`
       : state.level.objectiveCondition
@@ -641,12 +793,37 @@
           ? `The collector stayed illuminated for ${state.level.requiredIllumination} seconds.`
           : "Both receivers are active.";
     document.querySelector("#victory-copy").textContent = isLast
-      ? "The final objective is complete. The observatory is fully powered."
+      ? "Every expedition is complete. The observatory is fully powered."
       : `${completionSummary} Level ${state.level.id + 1} is now unlocked.`;
+    const performanceResult = document.querySelector("#performance-result");
+    const ratingBadge = document.querySelector("#performance-rating");
+    performanceResult.hidden = false;
+    ratingBadge.textContent = rating;
+    ratingBadge.className = rating.toLowerCase();
+    document.querySelector("#performance-stats").textContent =
+      `${formatElapsedTime(elapsedSeconds)} · ${moves} ${moves === 1 ? "move" : "moves"}`;
+    const recordNotices = [];
+    if (!recordResult.saved) {
+      document.querySelector("#performance-record").textContent =
+        "This result could not be saved to browser storage.";
+    } else {
+      if (recordResult.newBestTime) recordNotices.push("New personal best time");
+      if (recordResult.newBestRating) recordNotices.push("New highest medal");
+      document.querySelector("#performance-record").textContent = recordNotices.length
+        ? `${recordNotices.join(" · ")}.`
+        : `Personal best: ${formatElapsedTime(records[state.level.id].bestTimeSeconds)}.`;
+    }
+    const campaignSummary = document.querySelector("#campaign-summary");
+    campaignSummary.hidden = !isLast;
+    document.querySelector("#campaign-completed-total").textContent =
+      `${levels.filter((level) => progress.completed.includes(level.id)).length} / ${levels.length}`;
     const nextButton = document.querySelector("#victory-next");
-    nextButton.textContent = isLast ? "Play again" : "Continue";
-    nextButton.insertAdjacentHTML("beforeend", '<span class="button-arrow">↗</span>');
-    nextButton.onclick = () => isLast ? startLevel(1) : startLevel(state.level.id + 1);
+    nextButton.hidden = isLast;
+    nextButton.innerHTML = 'Continue <span class="button-arrow">↗</span>';
+    nextButton.onclick = () => startLevel(state.level.id + 1);
+    document.querySelector("#victory-overlay [data-screen='levels']").hidden = isLast;
+    document.querySelector("#campaign-replay").hidden = !isLast;
+    document.querySelector("#campaign-menu").hidden = !isLast;
     cancelAnimationFrame(animationFrame);
     overlay.hidden = false;
     renderLevelCards();
@@ -947,6 +1124,7 @@
   function activateCrank(index, pointerAngle) {
     if (!canInteract() || index < 0 || index >= state.cranks.length) return;
     playSound("crank");
+    recordMove();
     const crank = state.cranks[index];
     const angleDelta = Number.isFinite(pointerAngle)
       ? physics.wrappedAngleDifference(crank.angle, pointerAngle)
@@ -1383,6 +1561,7 @@
     const elapsedSeconds = elapsed / 1000;
     const controlDeltaSeconds = Math.min(elapsedSeconds, .05);
     lastFrameTime = time;
+    state.elapsedSeconds += elapsedSeconds;
 
     const direction = Number(pressedKeys.has("arrowright") || pressedKeys.has("d")) -
       Number(pressedKeys.has("arrowleft") || pressedKeys.has("a"));
@@ -1594,7 +1773,12 @@
     event.preventDefault();
     canvas.focus({ preventScroll: true });
     selectMirror(target.index);
-    activePointer = { pointerId: event.pointerId, type: target.type, mirrorIndex: target.index };
+    activePointer = {
+      pointerId: event.pointerId,
+      type: target.type,
+      mirrorIndex: target.index,
+      startAngle: state.mirrors[target.index].targetAngle
+    };
     canvas.setPointerCapture(event.pointerId);
 
     if (target.type === "crank") {
@@ -1614,7 +1798,8 @@
     if (activePointer.type === "mirror") {
       const mirror = toWorld(state.mirrors[activePointer.mirrorIndex]);
       const degrees = Math.atan2(point.y - mirror.y, point.x - mirror.x) * 180 / Math.PI;
-      setMirrorTargetAngle(degrees);
+      setMirrorTargetAngle(degrees, false);
+      recordPointerMove(activePointer);
     } else if (activePointer.type === "crank") {
       const { gear } = crankGeometry(state.mirrors[activePointer.mirrorIndex], activePointer.mirrorIndex);
       const crank = state.cranks[activePointer.mirrorIndex];
@@ -1630,11 +1815,22 @@
   function handlePointerUp(event) {
     if (!activePointer || event.pointerId !== activePointer.pointerId) return;
     const pointerId = activePointer.pointerId;
+    recordPointerMove(activePointer);
     if (activePointer.type === "crank" && state) state.cranks[activePointer.mirrorIndex].held = false;
     activePointer = null;
     updateCrankIndicator();
     if (canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId);
     if (!isPaused && !document.querySelector("#game-screen").hidden) startRendering();
+  }
+
+  function recordPointerMove(pointer) {
+    if (!state || pointer.type !== "mirror") return;
+    const mirror = state.mirrors[pointer.mirrorIndex];
+    if (!pointer.moveCounted && mirror &&
+      Math.abs(physics.radiansToDegrees(mirror.targetAngle - pointer.startAngle)) > 0.1) {
+      recordMove();
+      pointer.moveCounted = true;
+    }
   }
 
   function handleKeyDown(event) {
@@ -1664,7 +1860,20 @@
     const key = event.key.toLowerCase();
     if (!["arrowleft", "arrowright", "a", "d"].includes(key)) return;
     event.preventDefault();
-    if (!pressedKeys.has(key)) playSound("mirror");
+    if (!pressedKeys.has(key)) {
+      playSound("mirror");
+      const direction = key === "arrowright" || key === "d" ? 1 : -1;
+      const mirror = state.mirrors[state.selectedMirror];
+      const current = physics.radiansToDegrees(mirror.targetAngle);
+      const next = Math.max(
+        physics.radiansToDegrees(mirror.minimumAngle),
+        Math.min(
+          physics.radiansToDegrees(mirror.maximumAngle),
+          current + direction * settings.rotationStep
+        )
+      );
+      if (Math.abs(next - current) > 0.1) recordMove();
+    }
     pressedKeys.add(key);
     if (!animationFrame) startRendering();
   }
@@ -1683,6 +1892,8 @@
 
   function clearActiveInput() {
     pressedKeys.clear();
+    if (sliderActionStart) finishSliderAction(sliderActionStart.source);
+    if (activePointer) recordPointerMove(activePointer);
     if (activePointer && activePointer.type === "crank" && state) {
       state.cranks[activePointer.mirrorIndex].held = false;
     }
@@ -1695,6 +1906,8 @@
   });
   document.querySelector('[data-action="play"]').addEventListener("click", () => startLevel(1, true));
   document.querySelector('[data-action="levels"]').addEventListener("click", () => showScreen("levels"));
+  resetRecordsButton.addEventListener("click", resetPersonalRecords);
+  document.querySelector("#campaign-replay").addEventListener("click", () => startLevel(1));
   document.querySelector("#guided-tutorial").addEventListener("click", () => openTutorial("how-to"));
   document.querySelector("#tutorial-previous").addEventListener("click", () => {
     tutorialStep = Math.max(0, tutorialStep - 1);
@@ -1716,7 +1929,17 @@
   document.querySelector("#rotate-left").addEventListener("click", () => rotateMirror(-settings.rotationStep));
   document.querySelector("#rotate-right").addEventListener("click", () => rotateMirror(settings.rotationStep));
   debugToggle.addEventListener("click", toggleDebugMode);
-  slider.addEventListener("input", () => setMirrorTargetAngle(Number(slider.value)));
+  slider.addEventListener("pointerdown", () => beginSliderAction("pointer"));
+  slider.addEventListener("pointerup", () => finishSliderAction("pointer"));
+  slider.addEventListener("pointercancel", () => finishSliderAction("pointer"));
+  slider.addEventListener("keydown", (event) => {
+    if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
+      beginSliderAction("keyboard");
+    }
+  });
+  slider.addEventListener("keyup", () => finishSliderAction("keyboard"));
+  slider.addEventListener("input", handleSliderInput);
+  slider.addEventListener("change", () => finishSliderAction("input"));
   canvas.addEventListener("pointerdown", handlePointerDown);
   canvas.addEventListener("pointermove", handlePointerMove);
   window.addEventListener("pointerup", handlePointerUp);
