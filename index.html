@@ -121,9 +121,15 @@
 
     <section class="screen game-screen" id="game-screen" aria-label="Puzzle game" hidden>
       <div class="game-topbar">
-        <button class="text-button" data-screen="levels"><span aria-hidden="true">←</span> Levels</button>
+        <div class="game-nav-actions">
+          <button class="text-button" data-screen="menu" aria-label="Return to main menu"><span class="nav-icon" aria-hidden="true">⌂</span><span class="nav-label">Main menu</span></button>
+          <button class="text-button" data-screen="levels" aria-label="Return to level selection"><span class="nav-icon" aria-hidden="true">←</span><span class="nav-label">Levels</span></button>
+        </div>
         <div class="game-level-title"><span class="status-light"></span><span id="hud-level">LEVEL 01</span><b id="hud-name">BASIC ALIGNMENT</b></div>
-        <button class="icon-button" id="restart-button" title="Restart level" aria-label="Restart level">↻</button>
+        <div class="game-action-buttons">
+          <button class="icon-button" id="pause-button" title="Pause game" aria-label="Pause game">Ⅱ</button>
+          <button class="icon-button" id="restart-button" title="Restart level" aria-label="Restart level">↻</button>
+        </div>
       </div>
       <div class="game-layout">
         <div class="playfield-wrap">
@@ -162,6 +168,20 @@
       <div class="victory-actions">
         <button class="menu-button primary-button" id="victory-next">Continue <span class="button-arrow">↗</span></button>
         <button class="text-button" data-screen="levels">Return to levels</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="victory-overlay pause-overlay" id="pause-overlay" hidden>
+    <div class="victory-panel pause-panel" role="dialog" aria-modal="true" aria-labelledby="pause-title">
+      <div class="victory-sun pause-mark" aria-hidden="true">Ⅱ</div>
+      <div class="eyebrow"><span class="eyebrow-line"></span> ARRAY ON STANDBY</div>
+      <h2 id="pause-title">Game <span>paused.</span></h2>
+      <p>Your alignment is saved. Resume when you are ready.</p>
+      <div class="victory-actions">
+        <button class="menu-button primary-button" id="resume-button">Resume</button>
+        <button class="text-button" id="pause-restart">Restart level</button>
+        <button class="text-button" data-screen="menu">Return to main menu</button>
       </div>
     </div>
   </div>

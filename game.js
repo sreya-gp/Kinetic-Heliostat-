@@ -10,13 +10,14 @@
   const screens = Array.from(document.querySelectorAll(".screen"));
   const levelGrid = document.querySelector("#level-grid");
   const overlay = document.querySelector("#victory-overlay");
+  const pauseOverlay = document.querySelector("#pause-overlay");
   const slider = document.querySelector("#angle-slider");
   const rotateStep = document.querySelector("#rotation-step");
   const motionToggle = document.querySelector("#motion-toggle");
-  const animationDuration = 1100;
   const world = { width: 960, height: 540 };
 
   let state = null;
+  let isPaused = false;
   let animationFrame = 0;
   let progress = loadProgress();
   let settings = loadSettings();
@@ -65,13 +66,15 @@
     if (!target) return;
     cancelAnimationFrame(animationFrame);
     overlay.hidden = true;
+    pauseOverlay.hidden = true;
+    isPaused = false;
+    document.querySelector("#pause-button").setAttribute("aria-label", "Pause game");
     screens.forEach((screen) => {
       screen.hidden = screen !== target;
       screen.classList.toggle("is-active", screen === target);
     });
     if (name === "levels") renderLevelCards();
     if (name === "game" && state) startRendering();
-    if (name === "menu") document.querySelector("#game-title").focus?.({ preventScroll: true });
   }
 
   function renderLevelCards() {
@@ -105,6 +108,10 @@
       solved: false,
       startedAt: performance.now()
     };
+    isPaused = false;
+    pauseOverlay.hidden = true;
+    document.querySelector("#pause-button").textContent = "Ⅱ";
+    document.querySelector("#pause-button").setAttribute("aria-label", "Pause game");
     document.querySelector("#hud-level").textContent = `LEVEL ${String(level.id).padStart(2, "0")}`;
     document.querySelector("#hud-name").textContent = level.title.toUpperCase();
     document.querySelector("#objective-copy").textContent = level.objective;
@@ -164,16 +171,22 @@
     setSelectedAngle(next);
   }
 
-  function beamStates() {
+  function collectorPosition(receiver, index, time) {
+    const travel = settings.motion ? Math.sin(time / 680 + index * 1.7) * 6 : 0;
+    return { x: receiver.x, y: receiver.y + travel / world.height };
+  }
+
+  function beamStates(time = performance.now()) {
     return state.level.receivers.map((receiver, index) => {
       const mirror = state.mirrors[index];
       const source = state.level.sources[index];
+      const collector = collectorPosition(receiver, index, time);
       const sourcePoint = toWorld(source);
       const origin = toWorld(mirror);
-      const target = toWorld(receiver);
+      const target = toWorld(collector);
       const direction = physics.reflect({ x: origin.x - sourcePoint.x, y: origin.y - sourcePoint.y }, mirror.angle);
       const hit = physics.rayHitsCircle(origin, direction, target, 23, 1000);
-      return { mirror, source, receiver, direction, hit };
+      return { mirror, source, receiver: collector, direction, hit };
     });
   }
 
@@ -206,6 +219,7 @@
     nextButton.textContent = isLast ? "Play again" : "Continue";
     nextButton.insertAdjacentHTML("beforeend", '<span class="button-arrow">↗</span>');
     nextButton.onclick = () => isLast ? startLevel(1) : startLevel(state.level.id + 1);
+    cancelAnimationFrame(animationFrame);
     overlay.hidden = false;
     renderLevelCards();
   }
@@ -216,6 +230,7 @@
 
   function drawScene(time) {
     if (!state) return;
+    time = settings.motion ? time : 0;
     const rect = canvas.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -234,11 +249,19 @@
     context.fillStyle = background;
     context.fillRect(0, 0, world.width, world.height);
     drawBackdrop(time);
-    const results = beamStates();
+    drawIndustrialEnvironment();
+    drawGround();
+    drawWindParticles(time);
+    state.mirrors.forEach((mirror, index) => {
+      drawMirrorSupport(mirror);
+      drawCrank(mirror, index, time);
+    });
+    const results = beamStates(time);
     results.forEach((result, index) => drawBeam(result, index, time));
-    state.level.receivers.forEach((receiver, index) => drawReceiver(receiver, results[index].hit, time));
+    results.forEach((result, index) => drawCollector(result.receiver, result.hit, index, time));
     state.mirrors.forEach((mirror, index) => drawMirror(mirror, index, time));
     state.level.sources.forEach((source, index) => drawSun(source, index, time));
+    drawWindIndicator(time);
   }
 
   function drawBackdrop(time) {
@@ -276,6 +299,246 @@
     context.lineTo(world.width, world.height - 25);
     context.stroke();
     context.restore();
+    drawGear(886, 125, 31, time * .00012, 12, .13);
+    drawGear(100, 430, 25, -time * .00016, 10, .12);
+  }
+
+  function drawGear(x, y, radius, rotation, teeth, opacity = .72) {
+    context.save();
+    context.translate(x, y);
+    context.rotate(rotation);
+    context.globalAlpha = opacity;
+    context.fillStyle = "#526169";
+    context.strokeStyle = "#87969a";
+    context.lineWidth = 1;
+    context.beginPath();
+    for (let tooth = 0; tooth < teeth * 2; tooth += 1) {
+      const angle = tooth * Math.PI / teeth;
+      const outerRadius = tooth % 2 === 0 ? radius : radius * .84;
+      const px = Math.cos(angle) * outerRadius;
+      const py = Math.sin(angle) * outerRadius;
+      if (tooth === 0) context.moveTo(px, py);
+      else context.lineTo(px, py);
+    }
+    context.closePath();
+    context.fill();
+    context.stroke();
+    context.fillStyle = "#1c282c";
+    context.beginPath();
+    context.arc(0, 0, radius * .42, 0, Math.PI * 2);
+    context.fill();
+    context.strokeStyle = "#9ca9aa";
+    context.beginPath();
+    context.arc(0, 0, radius * .2, 0, Math.PI * 2);
+    context.stroke();
+    context.restore();
+  }
+
+  function drawPipe(points, thickness = 10) {
+    const drawPath = () => {
+      context.beginPath();
+      points.forEach(([x, y], index) => {
+        if (index === 0) context.moveTo(x, y);
+        else context.lineTo(x, y);
+      });
+    };
+    context.save();
+    context.lineCap = "round";
+    context.lineJoin = "round";
+    drawPath();
+    context.strokeStyle = "#263237";
+    context.lineWidth = thickness + 5;
+    context.stroke();
+    drawPath();
+    context.strokeStyle = "#62747b";
+    context.lineWidth = thickness;
+    context.stroke();
+    drawPath();
+    context.strokeStyle = "rgba(197, 213, 211, .34)";
+    context.lineWidth = 1.5;
+    context.stroke();
+    points.slice(1).forEach(([x, y]) => {
+      context.fillStyle = "#b0b9b3";
+      context.beginPath();
+      context.arc(x, y, thickness * .66, 0, Math.PI * 2);
+      context.fill();
+      context.fillStyle = "#344349";
+      context.beginPath();
+      context.arc(x, y, thickness * .36, 0, Math.PI * 2);
+      context.fill();
+    });
+    context.restore();
+  }
+
+  function drawIndustrialEnvironment() {
+    drawPipe([[0, 62], [960, 62]], 7);
+    drawPipe([[28, 62], [28, 448], [68, 448]], 8);
+    drawPipe([[932, 62], [932, 452], [890, 452]], 8);
+
+    context.save();
+    context.strokeStyle = "rgba(133, 153, 154, .22)";
+    context.lineWidth = 2;
+    context.beginPath();
+    context.moveTo(0, 105);
+    context.lineTo(24, 105);
+    context.lineTo(24, 132);
+    context.moveTo(960, 150);
+    context.lineTo(938, 150);
+    context.lineTo(938, 177);
+    context.stroke();
+    context.fillStyle = "rgba(123, 143, 143, .23)";
+    for (let x = 56; x <= 904; x += 56) {
+      context.fillRect(x, 68, 2, 6);
+      context.fillRect(x, 457, 2, 13);
+    }
+    context.restore();
+  }
+
+  function drawGround() {
+    const ground = context.createLinearGradient(0, 478, 0, world.height);
+    ground.addColorStop(0, "#39474a");
+    ground.addColorStop(.12, "#202b2e");
+    ground.addColorStop(1, "#151d1f");
+    context.fillStyle = ground;
+    context.fillRect(0, 478, world.width, 62);
+
+    context.fillStyle = "#819094";
+    context.fillRect(0, 477, world.width, 3);
+    context.fillStyle = "rgba(205, 215, 205, .18)";
+    context.fillRect(0, 483, world.width, 1);
+    context.strokeStyle = "rgba(161, 175, 172, .13)";
+    context.lineWidth = 1;
+    for (let x = 18; x < world.width; x += 48) {
+      context.beginPath();
+      context.moveTo(x, 491);
+      context.lineTo(x + 24, 491);
+      context.stroke();
+      context.fillStyle = "#9aa7a1";
+      context.beginPath();
+      context.arc(x + 4, 478, 2, 0, Math.PI * 2);
+      context.fill();
+    }
+    context.fillStyle = "rgba(211, 163, 83, .25)";
+    for (let x = 680; x < 955; x += 36) {
+      context.beginPath();
+      context.moveTo(x, 522);
+      context.lineTo(x + 17, 522);
+      context.lineTo(x + 28, 540);
+      context.lineTo(x + 11, 540);
+      context.closePath();
+      context.fill();
+    }
+  }
+
+  function drawWindParticles(time) {
+    context.save();
+    for (let i = 0; i < 13; i += 1) {
+      const x = (i * 181 + time * .014) % world.width;
+      const y = 110 + (i * 67) % 310 + Math.sin(time / 650 + i) * 5;
+      context.globalAlpha = .17 + (i % 3) * .06;
+      context.strokeStyle = i % 4 === 0 ? "#f0ca82" : "#b9d1c9";
+      context.lineWidth = 1;
+      context.beginPath();
+      context.moveTo(x, y);
+      context.lineTo(x + 11 + i % 4 * 3, y - 1);
+      context.stroke();
+    }
+    context.restore();
+  }
+
+  function drawMirrorSupport(point) {
+    const mirror = toWorld(point);
+    const baseY = 477;
+    context.save();
+    context.lineCap = "square";
+    context.strokeStyle = "#26353a";
+    context.lineWidth = 13;
+    context.beginPath();
+    context.moveTo(mirror.x, mirror.y + 31);
+    context.lineTo(mirror.x, baseY - 5);
+    context.moveTo(mirror.x - 3, mirror.y + 87);
+    context.lineTo(mirror.x - 31, mirror.y + 119);
+    context.lineTo(mirror.x - 31, baseY - 5);
+    context.stroke();
+    context.strokeStyle = "#75868b";
+    context.lineWidth = 4;
+    context.beginPath();
+    context.moveTo(mirror.x, mirror.y + 32);
+    context.lineTo(mirror.x, baseY - 5);
+    context.moveTo(mirror.x - 3, mirror.y + 88);
+    context.lineTo(mirror.x - 29, mirror.y + 118);
+    context.lineTo(mirror.x - 29, baseY - 5);
+    context.stroke();
+    context.fillStyle = "#8c9998";
+    context.fillRect(mirror.x - 29, baseY - 6, 58, 8);
+    context.fillStyle = "#202c30";
+    [-20, 20].forEach((offset) => {
+      context.beginPath();
+      context.arc(mirror.x + offset, baseY - 2, 2, 0, Math.PI * 2);
+      context.fill();
+    });
+    context.restore();
+  }
+
+  function drawCrank(point, index, time) {
+    const mirror = toWorld(point);
+    const gearX = mirror.x + 34;
+    const gearY = mirror.y + 62;
+    const rotation = settings.motion ? time * .001 + index * .7 : 0;
+    context.save();
+    context.strokeStyle = "#87999b";
+    context.lineWidth = 3;
+    context.beginPath();
+    context.moveTo(mirror.x + 8, mirror.y + 27);
+    context.lineTo(gearX, gearY);
+    context.stroke();
+    drawGear(gearX, gearY, 14, rotation, 8, .9);
+    context.strokeStyle = "#d1d9d4";
+    context.lineWidth = 3;
+    context.beginPath();
+    context.moveTo(gearX, gearY);
+    context.lineTo(gearX + Math.cos(rotation) * 19, gearY + Math.sin(rotation) * 19);
+    context.stroke();
+    context.fillStyle = "#d1d9d4";
+    context.beginPath();
+    context.arc(gearX + Math.cos(rotation) * 19, gearY + Math.sin(rotation) * 19, 4, 0, Math.PI * 2);
+    context.fill();
+    context.restore();
+  }
+
+  function drawWindIndicator(time) {
+    const x = 866;
+    const y = 104;
+    context.save();
+    context.fillStyle = "rgba(18, 27, 29, .72)";
+    context.strokeStyle = "rgba(143, 164, 161, .3)";
+    context.lineWidth = 1;
+    context.beginPath();
+    context.roundRect(x - 43, y - 27, 86, 54, 4);
+    context.fill();
+    context.stroke();
+    const rotation = settings.motion ? time * .00035 : 0;
+    context.translate(x, y - 5);
+    context.rotate(rotation);
+    context.strokeStyle = "#d7c18e";
+    context.lineWidth = 2;
+    for (let blade = 0; blade < 3; blade += 1) {
+      context.rotate(Math.PI * 2 / 3);
+      context.beginPath();
+      context.moveTo(0, 0);
+      context.lineTo(0, -13);
+      context.stroke();
+    }
+    context.fillStyle = "#efc777";
+    context.beginPath();
+    context.arc(0, 0, 3, 0, Math.PI * 2);
+    context.fill();
+    context.restore();
+    context.fillStyle = "#aab7ac";
+    context.font = "8px Segoe UI, sans-serif";
+    context.textAlign = "center";
+    context.fillText("WIND / STEADY", x, y + 20);
+    context.textAlign = "start";
   }
 
   function drawBeam(result, index, time) {
@@ -356,11 +619,11 @@
     }
     context.shadowBlur = isSelected ? 15 : 7;
     context.shadowColor = "#e9dcb6";
-    const surface = context.createLinearGradient(0, -4, 0, 5);
-    surface.addColorStop(0, "#fff0c8");
-    surface.addColorStop(.42, "#b8c2b9");
-    surface.addColorStop(.55, "#596760");
-    surface.addColorStop(1, "#dce1d2");
+    const surface = context.createLinearGradient(0, -5, 0, 5);
+    surface.addColorStop(0, "#e5f2fa");
+    surface.addColorStop(.38, "#9cb8c6");
+    surface.addColorStop(.55, "#435a68");
+    surface.addColorStop(1, "#d3e2e8");
     context.fillStyle = surface;
     context.strokeStyle = isSelected ? "#ffe0a2" : "#a8b2a7";
     context.lineWidth = 1;
@@ -386,13 +649,73 @@
     context.fillStyle = isSelected ? "#ffd78b" : "#b2baa9";
     context.font = "9px Segoe UI, sans-serif";
     context.fillText(`M${String(index + 1).padStart(2, "0")}`, -10, 53);
+    context.fillStyle = "#dce5e4";
+    context.strokeStyle = "#30424b";
+    context.lineWidth = 2;
+    context.beginPath();
+    context.arc(0, 0, 6, 0, Math.PI * 2);
+    context.fill();
+    context.stroke();
+    context.fillStyle = "#e4bd70";
+    context.beginPath();
+    context.arc(0, 0, 2, 0, Math.PI * 2);
+    context.fill();
     context.restore();
   }
 
-  function drawReceiver(point, lit, time) {
-    const receiver = toWorld(point);
+  function drawCollector(point, lit, index, time) {
+    const collector = toWorld(point);
+    const railX = collector.x + 43;
     context.save();
-    context.translate(receiver.x, receiver.y);
+    context.strokeStyle = "#4b5c62";
+    context.lineWidth = 5;
+    context.beginPath();
+    context.moveTo(railX, collector.y - 43);
+    context.lineTo(railX, collector.y + 43);
+    context.stroke();
+    context.strokeStyle = "rgba(204, 218, 215, .42)";
+    context.lineWidth = 1;
+    context.beginPath();
+    context.moveTo(railX - 2, collector.y - 43);
+    context.lineTo(railX - 2, collector.y + 43);
+    context.stroke();
+    context.fillStyle = "#8c9b9e";
+    context.fillRect(railX - 7, collector.y - 39, 15, 5);
+    context.fillRect(railX - 7, collector.y + 34, 15, 5);
+    context.strokeStyle = "#829398";
+    context.lineWidth = 3;
+    context.beginPath();
+    context.moveTo(collector.x + 27, collector.y);
+    context.lineTo(railX, collector.y);
+    context.stroke();
+    context.translate(collector.x, collector.y);
+    context.fillStyle = "#26363b";
+    context.strokeStyle = lit ? "#f5d490" : "#809199";
+    context.lineWidth = 1.5;
+    context.beginPath();
+    context.roundRect(-31, -27, 62, 54, 4);
+    context.fill();
+    context.stroke();
+    context.fillStyle = "#364a52";
+    context.fillRect(-25, -21, 50, 42);
+    context.strokeStyle = "rgba(188, 205, 207, .45)";
+    context.lineWidth = 1;
+    context.strokeRect(-22, -18, 44, 36);
+    context.strokeStyle = "rgba(191, 207, 204, .25)";
+    context.beginPath();
+    context.moveTo(-20, -8);
+    context.lineTo(-8, -20);
+    context.moveTo(20, 8);
+    context.lineTo(8, 20);
+    context.stroke();
+    context.fillStyle = "#1c292d";
+    for (const boltX of [-25, 25]) {
+      for (const boltY of [-21, 21]) {
+        context.beginPath();
+        context.arc(boltX, boltY, 2.2, 0, Math.PI * 2);
+        context.fill();
+      }
+    }
     if (lit) {
       const glow = context.createRadialGradient(0, 0, 5, 0, 0, 48);
       glow.addColorStop(0, "rgba(255, 221, 143, .46)");
@@ -402,8 +725,8 @@
       context.arc(0, 0, 48, 0, Math.PI * 2);
       context.fill();
     }
-    context.strokeStyle = lit ? "#ffe1a0" : "rgba(203, 198, 166, .54)";
-    context.lineWidth = lit ? 2 : 1;
+    context.strokeStyle = lit ? "#ffe1a0" : "rgba(203, 217, 220, .7)";
+    context.lineWidth = lit ? 2 : 1.3;
     context.beginPath();
     context.arc(0, 0, 17, 0, Math.PI * 2);
     context.stroke();
@@ -417,19 +740,35 @@
     context.fill();
     context.fillStyle = "rgba(222, 222, 202, .75)";
     context.font = "8px Segoe UI, sans-serif";
-    context.fillText("RECEIVER", -25, 31);
+    context.fillText(`COLLECTOR ${String(index + 1).padStart(2, "0")}`, -34, 39);
+    context.fillStyle = "#e0e5de";
+    context.fillRect(-4, -34, 8, 4);
+    context.fillStyle = "#324248";
+    context.fillRect(-13, 30, 26, 3);
     context.restore();
   }
 
   function renderLoop(time) {
-    if (!state || document.querySelector("#game-screen").hidden) return;
+    if (!state || isPaused || document.querySelector("#game-screen").hidden || !overlay.hidden) return;
     drawScene(time);
-    animationFrame = requestAnimationFrame(renderLoop);
+    if (settings.motion) animationFrame = requestAnimationFrame(renderLoop);
   }
 
   function startRendering() {
     cancelAnimationFrame(animationFrame);
     animationFrame = requestAnimationFrame(renderLoop);
+  }
+
+  function togglePause() {
+    if (!state || document.querySelector("#game-screen").hidden || !overlay.hidden) return;
+    isPaused = !isPaused;
+    pauseOverlay.hidden = !isPaused;
+    const pauseButton = document.querySelector("#pause-button");
+    pauseButton.textContent = isPaused ? "▶" : "Ⅱ";
+    pauseButton.setAttribute("aria-label", isPaused ? "Resume game" : "Pause game");
+    pauseButton.title = isPaused ? "Resume game" : "Pause game";
+    if (isPaused) cancelAnimationFrame(animationFrame);
+    else startRendering();
   }
 
   document.querySelectorAll("[data-screen]").forEach((button) => {
@@ -438,12 +777,15 @@
   document.querySelector('[data-action="play"]').addEventListener("click", () => startLevel(1));
   document.querySelector('[data-action="levels"]').addEventListener("click", () => showScreen("levels"));
   document.querySelector("#restart-button").addEventListener("click", () => startLevel(state.level.id));
+  document.querySelector("#pause-button").addEventListener("click", togglePause);
+  document.querySelector("#resume-button").addEventListener("click", togglePause);
+  document.querySelector("#pause-restart").addEventListener("click", () => startLevel(state.level.id));
   document.querySelector("#rotate-left").addEventListener("click", () => rotateSelected(-settings.rotationStep));
   document.querySelector("#rotate-right").addEventListener("click", () => rotateSelected(settings.rotationStep));
   slider.addEventListener("input", () => setSelectedAngle(Number(slider.value)));
 
   canvas.addEventListener("click", (event) => {
-    if (!state || state.mirrors.length < 2) return;
+    if (!state || isPaused || state.mirrors.length < 2) return;
     const rect = canvas.getBoundingClientRect();
     const x = (event.clientX - rect.left) / rect.width;
     const y = (event.clientY - rect.top) / rect.height;
@@ -460,7 +802,7 @@
   });
 
   window.addEventListener("keydown", (event) => {
-    if (!state || document.querySelector("#game-screen").hidden || overlay.hidden === false) return;
+    if (!state || isPaused || document.querySelector("#game-screen").hidden || overlay.hidden === false) return;
     if (event.target instanceof HTMLElement && ["INPUT", "SELECT", "TEXTAREA", "BUTTON"].includes(event.target.tagName)) return;
     if (event.key === "ArrowLeft") {
       event.preventDefault();
@@ -472,7 +814,7 @@
   });
 
   window.addEventListener("resize", () => {
-    if (state && !document.querySelector("#game-screen").hidden) drawScene(performance.now());
+    if (state && !isPaused && !document.querySelector("#game-screen").hidden) drawScene(performance.now());
   });
   rotateStep.value = String(settings.rotationStep);
   motionToggle.checked = settings.motion;

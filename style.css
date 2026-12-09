@@ -148,6 +148,9 @@ h1 span { color: var(--gold-bright); }
 
 .game-screen { min-height: calc(100vh - 126px); display: flex; flex-direction: column; padding: 15px 0 8px; }
 .game-topbar { height: 46px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); }
+.game-nav-actions, .game-action-buttons { display: flex; align-items: center; gap: 12px; }
+.game-action-buttons { gap: 7px; }
+.nav-icon { margin-right: 5px; color: var(--gold); }
 .game-level-title { display: flex; align-items: center; gap: 10px; color: #87918a; font-size: 9px; letter-spacing: .13em; }
 .game-level-title .status-light { width: 5px; height: 5px; margin: 0; }
 .game-level-title b { margin-left: 4px; color: #e3e1d7; font-weight: 500; }
@@ -199,6 +202,8 @@ kbd { display: inline-grid; min-width: 15px; height: 15px; margin: 0 2px; place-
 .victory-actions { display: grid; justify-items: center; gap: 7px; }
 .victory-actions .menu-button { width: 100%; justify-content: center; }
 .victory-actions .button-arrow { position: absolute; right: 15px; }
+.pause-mark { font: 700 17px var(--font-display); }
+.pause-panel .victory-actions .text-button { padding: 8px 12px; }
 
 .no-motion *, .no-motion *::before, .no-motion *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: .01ms !important; }
 @keyframes screen-enter { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
@@ -237,8 +242,14 @@ kbd { display: inline-grid; min-width: 15px; height: 15px; margin: 0 2px; place-
   .info-card p { max-width: 390px; }
   .game-screen { min-height: calc(100vh - 90px); }
   .game-topbar { height: 39px; }
-  .game-level-title { gap: 5px; font-size: 7px; }
-  .game-level-title b { font-size: 8px; }
+  .game-nav-actions { gap: 5px; }
+  .game-nav-actions .text-button { padding: 5px 2px; font-size: 0; }
+  .nav-icon { margin-right: 0; font-size: 15px; }
+  .game-action-buttons { gap: 4px; }
+  .game-action-buttons .icon-button { width: 27px; height: 27px; }
+  .game-level-title { flex-direction: column; gap: 2px; font-size: 7px; letter-spacing: .08em; }
+  .game-level-title .status-light { display: none; }
+  .game-level-title b { margin-left: 0; font-size: 7px; }
   .game-layout { grid-template-columns: 1fr; align-content: start; gap: 12px; padding: 13px 0; }
   .control-panel { display: grid; grid-template-columns: 1fr auto; column-gap: 13px; padding: 13px; }
   .panel-label, .control-panel h2, .control-description, .target-progress, .mirror-selector, .console-divider, .objective-label, .objective-copy { grid-column: 1 / -1; }
