@@ -180,7 +180,7 @@
               <strong class="wind-state wind-state--normal" id="wind-state" aria-live="polite">NORMAL</strong>
             </div>
             <div class="mechanics-row">
-              <span>WIND TORQUE</span>
+              <span>WIND DIRECTION / STRENGTH</span>
               <strong id="wind-readout">↻ CW · 0.16 N·m</strong>
             </div>
           </div>
@@ -194,7 +194,10 @@
           </div>
           <p class="keyboard-hint" id="interaction-hint">Drag the amber handle to rotate · ← / → or A / D · drag the crank to turn</p>
           <div class="console-divider"></div>
-          <div class="objective-label">CURRENT OBJECTIVE</div>
+          <div class="objective-heading">
+            <div class="objective-label">CURRENT OBJECTIVE</div>
+            <span class="objective-status" id="objective-status" role="status" aria-live="polite">ALIGN BEAM</span>
+          </div>
           <p class="objective-copy" id="objective-copy">Direct the beam to the receiver.</p>
         </aside>
       </div>

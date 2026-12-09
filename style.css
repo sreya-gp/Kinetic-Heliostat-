@@ -212,7 +212,13 @@ h1 span { color: var(--gold-bright); }
 .keyboard-hint { margin: 9px 0 0; color: #7e8881; font-size: 8px; line-height: 1.55; text-align: center; }
 kbd { display: inline-grid; min-width: 15px; height: 15px; margin: 0 2px; place-items: center; border: 1px solid rgba(202,204,186,.18); color: #b9bdb3; font: 9px var(--font-body); }
 .console-divider { height: 1px; margin: 16px 0 14px; background: var(--line); }
+.objective-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .objective-label { color: var(--gold); }
+.objective-status { flex: 0 0 auto; padding: 3px 6px; border: 1px solid rgba(204,195,166,.2); color: #b7c0b9; font-size: 7px; letter-spacing: .08em; }
+.objective-status[data-state="waiting"] { color: #b6c0b9; }
+.objective-status[data-state="active"] { border-color: rgba(237,185,95,.38); color: var(--gold-bright); }
+.objective-status[data-state="paused"] { border-color: rgba(139,201,195,.36); color: #8bc9c3; }
+.objective-status[data-state="complete"] { border-color: rgba(120,196,151,.42); color: #9cdbb1; }
 .objective-copy { margin: 6px 0 0; color: #b4bab1; font-size: 10px; line-height: 1.6; }
 .game-bottom { display: flex; justify-content: space-between; padding: 8px 0 3px; border-top: 1px solid var(--line); font-size: 8px; }
 .game-bottom b { color: #bac0b7; font-weight: 500; }

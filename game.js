@@ -137,6 +137,7 @@
       selectedMirror: 0,
       solved: false,
       illuminationProgress: 0,
+      objectiveStatus: "ALIGN BEAM",
       startedAt: performance.now()
     };
     isPaused = false;
@@ -150,6 +151,7 @@
     document.querySelector("#hud-level").textContent = `LEVEL ${String(level.id).padStart(2, "0")}`;
     document.querySelector("#hud-name").textContent = level.title.toUpperCase();
     document.querySelector("#objective-copy").textContent = level.objective;
+    renderObjectiveStatus();
     const illuminationMeter = document.querySelector("#illumination-meter");
     const illuminationDuration = level.requiredIllumination || 0;
     illuminationMeter.hidden = illuminationDuration <= 0;
@@ -332,6 +334,8 @@
       const objective = results[0] && results[0].hit
         ? "Collector illuminated. Keep the beam on target until the hold timer is full."
         : state.level.objective;
+      state.objectiveStatus = results[0] && results[0].hit ? "HOLDING" : "ALIGN BEAM";
+      renderObjectiveStatus();
       const objectiveElement = document.querySelector("#objective-copy");
       if (objectiveElement.textContent !== objective) objectiveElement.textContent = objective;
       if (state.illuminationProgress >= requiredIllumination) completeLevel();
@@ -339,12 +343,28 @@
     }
 
     const litCount = results.filter((result) => result.hit).length;
+    state.objectiveStatus = litCount === results.length
+      ? "SYNCHRONIZED"
+      : `${litCount} / ${results.length} ACTIVE`;
+    renderObjectiveStatus();
     const objective = litCount === results.length
       ? "All receivers are active. Array synchronized."
       : `${litCount} of ${results.length} receiver${results.length === 1 ? "" : "s"} active. Keep adjusting the mirror${results.length === 1 ? "" : "s"}.`;
     const objectiveElement = document.querySelector("#objective-copy");
     if (objectiveElement.textContent !== objective) objectiveElement.textContent = objective;
     if (litCount === results.length) completeLevel();
+  }
+
+  function renderObjectiveStatus() {
+    if (!state) return;
+    const status = isPaused && !state.solved ? "PAUSED" : state.objectiveStatus;
+    const badge = document.querySelector("#objective-status");
+    badge.textContent = status;
+    badge.dataset.state = status === "COMPLETE"
+      ? "complete"
+      : status === "PAUSED" ? "paused"
+        : status === "HOLDING" || status === "SYNCHRONIZED" ? "active"
+          : "waiting";
   }
 
   function updateCollectorHud(results) {
@@ -382,6 +402,8 @@
   function completeLevel() {
     if (!state || state.solved) return;
     state.solved = true;
+    state.objectiveStatus = "COMPLETE";
+    renderObjectiveStatus();
     if (!progress.completed.includes(state.level.id)) progress.completed.push(state.level.id);
     if (state.level.id === 1) progress.level2Unlocked = true;
     saveProgress();
@@ -1267,6 +1289,7 @@
     pauseButton.textContent = isPaused ? "▶" : "Ⅱ";
     pauseButton.setAttribute("aria-label", isPaused ? "Resume game" : "Pause game");
     pauseButton.title = isPaused ? "Resume game" : "Pause game";
+    renderObjectiveStatus();
     if (isPaused) cancelAnimationFrame(animationFrame);
     else startRendering();
   }
