@@ -11,13 +11,18 @@
   const levelGrid = document.querySelector("#level-grid");
   const overlay = document.querySelector("#victory-overlay");
   const pauseOverlay = document.querySelector("#pause-overlay");
+  const debugToggle = document.querySelector("#debug-toggle");
   const slider = document.querySelector("#angle-slider");
   const rotateStep = document.querySelector("#rotation-step");
   const motionToggle = document.querySelector("#motion-toggle");
   const world = { width: 960, height: 540 };
+  const mirrorHalfLength = 30;
+  const collectorBounds = { width: 62, height: 54 };
+  const maximumRayDistance = 1500;
 
   let state = null;
   let isPaused = false;
+  let debugMode = false;
   let activePointer = null;
   const pressedKeys = new Set();
   let animationFrame = 0;
@@ -116,6 +121,9 @@
       startedAt: performance.now()
     };
     isPaused = false;
+    debugMode = false;
+    debugToggle.textContent = "DEBUG: OFF";
+    debugToggle.setAttribute("aria-pressed", "false");
     lastFrameTime = 0;
     pauseOverlay.hidden = true;
     document.querySelector("#pause-button").textContent = "Ⅱ";
@@ -200,11 +208,42 @@
       const source = state.level.sources[index];
       const collector = collectorPosition(receiver, index, time);
       const sourcePoint = toWorld(source);
-      const origin = toWorld(mirror);
+      const mirrorPoint = toWorld(mirror);
       const target = toWorld(collector);
-      const direction = physics.reflect({ x: origin.x - sourcePoint.x, y: origin.y - sourcePoint.y }, mirror.angle);
-      const hit = physics.rayHitsCircle(origin, direction, target, 23, 1000);
-      return { mirror, source, receiver: collector, direction, hit };
+      const incomingDirection = physics.normalize(physics.subtract(mirrorPoint, sourcePoint));
+      const mirrorHit = physics.rayMirrorIntersection(
+        sourcePoint,
+        incomingDirection,
+        mirrorPoint,
+        mirror.angle,
+        mirrorHalfLength
+      );
+      const mirrorNormal = physics.mirrorNormalFromAngle(mirror.angle);
+      const reflectedDirection = mirrorHit
+        ? physics.reflect(incomingDirection, mirrorNormal)
+        : { x: 0, y: 0 };
+      const collectorRectangle = {
+        x: target.x - collectorBounds.width / 2,
+        y: target.y - collectorBounds.height / 2,
+        width: collectorBounds.width,
+        height: collectorBounds.height
+      };
+      const collectorHit = mirrorHit
+        ? physics.rayRectangleIntersection(mirrorHit.point, reflectedDirection, collectorRectangle, maximumRayDistance)
+        : null;
+      return {
+        mirror,
+        source,
+        receiver: collector,
+        sourcePoint,
+        mirrorPoint,
+        incomingDirection,
+        mirrorNormal,
+        mirrorHit,
+        reflectedDirection,
+        collectorHit,
+        hit: Boolean(mirrorHit && collectorHit)
+      };
     });
   }
 
@@ -282,6 +321,7 @@
     state.mirrors.forEach((mirror, index) => drawMirror(mirror, index, time));
     state.level.sources.forEach((source, index) => drawSun(source, index, time));
     drawWindIndicator(time);
+    if (debugMode) results.forEach(drawDebugVisuals);
   }
 
   function drawBackdrop(time) {
@@ -596,35 +636,108 @@
   }
 
   function drawBeam(result, index, time) {
-    const source = toWorld(result.source);
-    const mirror = toWorld(result.mirror);
-    const length = 1050;
-    const end = { x: mirror.x + result.direction.x * length, y: mirror.y + result.direction.y * length };
+    const source = result.sourcePoint;
     context.save();
     context.lineCap = "round";
-    context.shadowBlur = result.hit ? 19 : 10;
-    context.shadowColor = result.hit ? "#ffe2a1" : "#e7ae54";
-    context.strokeStyle = result.hit ? "rgba(255, 224, 159, .9)" : "rgba(238, 186, 98, .73)";
-    context.lineWidth = 2.2;
-    context.beginPath();
-    context.moveTo(source.x + 21, source.y);
-    context.lineTo(mirror.x, mirror.y);
-    context.stroke();
-    context.shadowBlur = result.hit ? 17 : 10;
-    context.strokeStyle = result.hit ? "rgba(255, 231, 173, .9)" : "rgba(232, 199, 133, .73)";
-    context.lineWidth = result.hit ? 2 : 1.6;
-    context.beginPath();
-    context.moveTo(mirror.x, mirror.y);
-    context.lineTo(end.x, end.y);
-    context.stroke();
+    if (result.mirrorHit) {
+      drawLightRay(source, result.mirrorHit.point, result.hit);
+      const end = result.collectorHit
+        ? result.collectorHit.point
+        : rayCanvasExit(result.mirrorHit.point, result.reflectedDirection);
+      drawLightRay(result.mirrorHit.point, end, result.hit);
+    } else {
+      drawLightRay(source, rayCanvasExit(source, result.incomingDirection), false);
+    }
+
     if (result.hit) {
       const pulse = 5 + Math.sin(time / 160 + index) * 1.5;
-      context.fillStyle = "rgba(255, 230, 163, .8)";
+      context.fillStyle = "rgba(255, 230, 163, .95)";
       context.beginPath();
-      context.arc(result.receiver.x * world.width, result.receiver.y * world.height, pulse, 0, Math.PI * 2);
+      context.arc(result.collectorHit.point.x, result.collectorHit.point.y, pulse, 0, Math.PI * 2);
       context.fill();
     }
     context.restore();
+  }
+
+  function drawLightRay(start, end, illuminated) {
+    context.save();
+    context.lineCap = "round";
+    context.shadowBlur = illuminated ? 18 : 4;
+    context.shadowColor = illuminated ? "#ffe2a1" : "#d59e52";
+    context.strokeStyle = illuminated ? "rgba(255, 231, 173, .96)" : "rgba(222, 181, 111, .36)";
+    context.lineWidth = illuminated ? 2.4 : 1.2;
+    context.beginPath();
+    context.moveTo(start.x, start.y);
+    context.lineTo(end.x, end.y);
+    context.stroke();
+    context.restore();
+  }
+
+  function rayCanvasExit(origin, direction) {
+    const ray = physics.normalize(direction);
+    const distances = [];
+    if (ray.x > 0) distances.push((world.width - origin.x) / ray.x);
+    else if (ray.x < 0) distances.push((0 - origin.x) / ray.x);
+    if (ray.y > 0) distances.push((world.height - origin.y) / ray.y);
+    else if (ray.y < 0) distances.push((0 - origin.y) / ray.y);
+    const forwardDistances = distances.filter((distance) => distance >= 0);
+    if (forwardDistances.length === 0) return origin;
+    return physics.add(origin, physics.scale(ray, Math.min(...forwardDistances)));
+  }
+
+  function drawDebugVector(origin, direction, length, color, label) {
+    const vector = physics.normalize(direction);
+    if (physics.magnitude(vector) === 0) return;
+    const end = physics.add(origin, physics.scale(vector, length));
+    context.save();
+    context.strokeStyle = color;
+    context.fillStyle = color;
+    context.lineWidth = 1.5;
+    context.setLineDash([5, 4]);
+    context.beginPath();
+    context.moveTo(origin.x, origin.y);
+    context.lineTo(end.x, end.y);
+    context.stroke();
+    context.setLineDash([]);
+    const headAngle = Math.atan2(vector.y, vector.x);
+    context.beginPath();
+    context.moveTo(end.x, end.y);
+    context.lineTo(end.x - Math.cos(headAngle - .45) * 9, end.y - Math.sin(headAngle - .45) * 9);
+    context.lineTo(end.x - Math.cos(headAngle + .45) * 9, end.y - Math.sin(headAngle + .45) * 9);
+    context.closePath();
+    context.fill();
+    context.font = "9px Segoe UI, sans-serif";
+    context.fillText(label, end.x + 4, end.y - 4);
+    context.restore();
+  }
+
+  function drawDebugVisuals(result, index) {
+    const endpoints = physics.mirrorEndpoints(result.mirrorPoint, result.mirror.angle, mirrorHalfLength);
+    context.save();
+    context.fillStyle = "#75e3e1";
+    [endpoints.start, endpoints.end].forEach((endpoint) => {
+      context.beginPath();
+      context.arc(endpoint.x, endpoint.y, 3.5, 0, Math.PI * 2);
+      context.fill();
+    });
+    if (result.mirrorHit) {
+      context.fillStyle = "#fff1a7";
+      context.beginPath();
+      context.arc(result.mirrorHit.point.x, result.mirrorHit.point.y, 4, 0, Math.PI * 2);
+      context.fill();
+      if (result.collectorHit) {
+        context.fillStyle = "#75f0b0";
+        context.beginPath();
+        context.arc(result.collectorHit.point.x, result.collectorHit.point.y, 4, 0, Math.PI * 2);
+        context.fill();
+      }
+    }
+    context.restore();
+    drawDebugVector(result.sourcePoint, result.incomingDirection, 54, "#79d7ff", `IN ${index + 1}`);
+    drawDebugVector(result.mirrorPoint, result.mirrorNormal, 42, "#e07aff", "N");
+    if (result.mirrorHit) {
+      drawDebugVector(result.mirrorHit.point, result.reflectedDirection, 66, "#9dff9d", `OUT ${index + 1}`);
+    }
   }
 
   function drawSun(point, index, time) {
@@ -989,6 +1102,11 @@
 
   function handleKeyDown(event) {
     if (!canInteract()) return;
+    if (event.key === "F3") {
+      event.preventDefault();
+      toggleDebugMode();
+      return;
+    }
     if (event.target instanceof HTMLElement &&
       (event.target.matches("input, select, textarea") || event.target.isContentEditable)) return;
 
@@ -997,6 +1115,14 @@
     event.preventDefault();
     pressedKeys.add(key);
     if (!animationFrame) startRendering();
+  }
+
+  function toggleDebugMode() {
+    if (!canInteract()) return;
+    debugMode = !debugMode;
+    debugToggle.textContent = debugMode ? "DEBUG: ON" : "DEBUG: OFF";
+    debugToggle.setAttribute("aria-pressed", String(debugMode));
+    drawScene(performance.now());
   }
 
   function handleKeyUp(event) {
@@ -1023,6 +1149,7 @@
   document.querySelector("#pause-restart").addEventListener("click", () => startLevel(state.level.id));
   document.querySelector("#rotate-left").addEventListener("click", () => rotateMirror(-settings.rotationStep));
   document.querySelector("#rotate-right").addEventListener("click", () => rotateMirror(settings.rotationStep));
+  debugToggle.addEventListener("click", toggleDebugMode);
   slider.addEventListener("input", () => setMirrorTargetAngle(Number(slider.value)));
   canvas.addEventListener("pointerdown", handlePointerDown);
   canvas.addEventListener("pointermove", handlePointerMove);
