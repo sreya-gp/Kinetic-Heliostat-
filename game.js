@@ -17,7 +17,6 @@
   const motionToggle = document.querySelector("#motion-toggle");
   const world = { width: 960, height: 540 };
   const mirrorHalfLength = 30;
-  const collectorBounds = { width: 62, height: 54 };
   const maximumRayDistance = 1500;
 
   let state = null;
@@ -115,9 +114,14 @@
     state = {
       level,
       mirrors: level.mirrors.map((mirror) => ({ ...mirror, targetAngle: mirror.angle })),
+      collectors: level.receivers.map((receiver) => ({
+        position: { x: receiver.x, y: receiver.y },
+        direction: receiver.movement ? receiver.movement.direction : 0
+      })),
       cranks: level.mirrors.map(() => ({ angle: -Math.PI / 3, activity: 0, held: false })),
       selectedMirror: 0,
       solved: false,
+      illuminationProgress: 0,
       startedAt: performance.now()
     };
     isPaused = false;
@@ -131,6 +135,13 @@
     document.querySelector("#hud-level").textContent = `LEVEL ${String(level.id).padStart(2, "0")}`;
     document.querySelector("#hud-name").textContent = level.title.toUpperCase();
     document.querySelector("#objective-copy").textContent = level.objective;
+    const illuminationMeter = document.querySelector("#illumination-meter");
+    const illuminationDuration = level.requiredIllumination || 0;
+    illuminationMeter.hidden = illuminationDuration <= 0;
+    document.querySelector("#illumination-track").setAttribute("aria-valuemax", String(illuminationDuration));
+    document.querySelector("#illumination-track").setAttribute("aria-valuenow", "0");
+    document.querySelector("#illumination-fill").style.width = "0%";
+    document.querySelector("#illumination-time").textContent = `0.0 / ${illuminationDuration.toFixed(1)} s`;
     document.querySelector("#array-count").textContent = `${String(level.mirrors.length).padStart(2, "0")} / ${String(level.receivers.length).padStart(2, "0")}`;
     document.querySelector("#control-description").textContent = level.mirrors.length === 1
       ? "Rotate the mirror to redirect sunlight into the receiver."
@@ -142,6 +153,7 @@
     document.querySelector("#crank-indicator").closest(".crank-status").classList.remove("active");
     document.querySelector("#target-progress").innerHTML = level.receivers
       .map((receiver, index) => `<span class="progress-chip" data-target="${index}">${receiver.label}</span>`).join("");
+    updateCollectorHud(level.receivers.map(() => ({ hit: false })));
     const selector = document.querySelector("#mirror-selector");
     selector.replaceChildren();
     state.mirrors.forEach((mirror, index) => {
@@ -197,16 +209,43 @@
     setMirrorTargetAngle(current + amount);
   }
 
-  function collectorPosition(receiver, index, time) {
-    const travel = settings.motion ? Math.sin(time / 680 + index * 1.7) * 6 : 0;
-    return { x: receiver.x, y: receiver.y + travel / world.height };
+  function updateCollectorPositions(deltaSeconds) {
+    state.level.receivers.forEach((receiver, index) => {
+      const movement = receiver.movement;
+      if (!movement || movement.speed <= 0) return;
+
+      const collector = state.collectors[index];
+      const axisSize = movement.axis === "y" ? world.height : world.width;
+      const next = physics.advanceWithinBounds(
+        collector.position[movement.axis] * axisSize,
+        collector.direction,
+        movement.speed * deltaSeconds,
+        movement.min * axisSize,
+        movement.max * axisSize
+      );
+      collector.position[movement.axis] = next.position / axisSize;
+      collector.direction = next.direction;
+    });
   }
 
-  function beamStates(time = performance.now()) {
+  function advanceCollectorsAndObjective(deltaSeconds) {
+    const steps = Math.max(1, Math.ceil(deltaSeconds / .05));
+    const stepSeconds = deltaSeconds / steps;
+    for (let step = 0; step < steps && !state.solved; step += 1) {
+      updateCollectorPositions(stepSeconds);
+      evaluateLevel(stepSeconds);
+    }
+  }
+
+  function collectorPosition(index) {
+    return state.collectors[index].position;
+  }
+
+  function beamStates() {
     return state.level.receivers.map((receiver, index) => {
       const mirror = state.mirrors[index];
       const source = state.level.sources[index];
-      const collector = collectorPosition(receiver, index, time);
+      const collector = collectorPosition(index);
       const sourcePoint = toWorld(source);
       const mirrorPoint = toWorld(mirror);
       const target = toWorld(collector);
@@ -223,10 +262,10 @@
         ? physics.reflect(incomingDirection, mirrorNormal)
         : { x: 0, y: 0 };
       const collectorRectangle = {
-        x: target.x - collectorBounds.width / 2,
-        y: target.y - collectorBounds.height / 2,
-        width: collectorBounds.width,
-        height: collectorBounds.height
+        x: target.x - receiver.width / 2,
+        y: target.y - receiver.height / 2,
+        width: receiver.width,
+        height: receiver.height
       };
       const collectorHit = mirrorHit
         ? physics.rayRectangleIntersection(mirrorHit.point, reflectedDirection, collectorRectangle, maximumRayDistance)
@@ -235,6 +274,7 @@
         mirror,
         source,
         receiver: collector,
+        receiverConfig: receiver,
         sourcePoint,
         mirrorPoint,
         incomingDirection,
@@ -247,13 +287,30 @@
     });
   }
 
-  function evaluateLevel(time = performance.now()) {
+  function evaluateLevel(deltaSeconds = 0) {
     if (!state || state.solved) return;
-    const results = beamStates(time);
+    const results = beamStates();
     results.forEach((result, index) => {
       const chip = document.querySelector(`[data-target="${index}"]`);
       if (chip) chip.classList.toggle("lit", result.hit);
     });
+    updateCollectorHud(results);
+
+    const requiredIllumination = state.level.requiredIllumination || 0;
+    if (requiredIllumination > 0) {
+      state.illuminationProgress = results[0] && results[0].hit
+        ? Math.min(requiredIllumination, state.illuminationProgress + deltaSeconds)
+        : 0;
+      updateIlluminationHud(requiredIllumination);
+      const objective = results[0] && results[0].hit
+        ? "Collector illuminated. Keep the beam on target until the hold timer is full."
+        : state.level.objective;
+      const objectiveElement = document.querySelector("#objective-copy");
+      if (objectiveElement.textContent !== objective) objectiveElement.textContent = objective;
+      if (state.illuminationProgress >= requiredIllumination) completeLevel();
+      return;
+    }
+
     const litCount = results.filter((result) => result.hit).length;
     const objective = litCount === results.length
       ? "All receivers are active. Array synchronized."
@@ -261,6 +318,38 @@
     const objectiveElement = document.querySelector("#objective-copy");
     if (objectiveElement.textContent !== objective) objectiveElement.textContent = objective;
     if (litCount === results.length) completeLevel();
+  }
+
+  function updateCollectorHud(results) {
+    const litCount = results.filter((result) => result.hit).length;
+    const signal = document.querySelector("#collector-state");
+    signal.textContent = litCount === 0
+      ? "NO LIGHT"
+      : results.length === 1 ? "ILLUMINATED" : `${litCount} / ${results.length} LIT`;
+    signal.classList.toggle("is-lit", litCount > 0);
+
+    const movingIndex = state.level.receivers.findIndex((receiver) => receiver.movement && receiver.movement.speed > 0);
+    const motionLabel = document.querySelector("#collector-motion");
+    if (movingIndex < 0) {
+      motionLabel.textContent = "STATIC";
+      return;
+    }
+
+    const movement = state.level.receivers[movingIndex].movement;
+    const direction = state.collectors[movingIndex].direction;
+    const arrow = movement.axis === "y"
+      ? direction > 0 ? "↓" : "↑"
+      : direction > 0 ? "→" : "←";
+    motionLabel.textContent = `${arrow} MOVING`;
+  }
+
+  function updateIlluminationHud(requiredIllumination) {
+    const elapsed = Math.min(state.illuminationProgress, requiredIllumination);
+    document.querySelector("#illumination-time").textContent =
+      `${elapsed.toFixed(1)} / ${requiredIllumination.toFixed(1)} s`;
+    document.querySelector("#illumination-fill").style.width =
+      `${elapsed / requiredIllumination * 100}%`;
+    document.querySelector("#illumination-track").setAttribute("aria-valuenow", elapsed.toFixed(1));
   }
 
   function completeLevel() {
@@ -273,7 +362,9 @@
     document.querySelector("#victory-title").innerHTML = isLast ? "Array <span>restored.</span>" : "Light <span>restored.</span>";
     document.querySelector("#victory-copy").textContent = isLast
       ? "Both receivers are active. The observatory is fully powered."
-      : "The receiver is active. Level 2 is now unlocked.";
+      : state.level.requiredIllumination
+        ? `The collector stayed illuminated for ${state.level.requiredIllumination} seconds. Level 2 is now unlocked.`
+        : "The receiver is active. Level 2 is now unlocked.";
     const nextButton = document.querySelector("#victory-next");
     nextButton.textContent = isLast ? "Play again" : "Continue";
     nextButton.insertAdjacentHTML("beforeend", '<span class="button-arrow">↗</span>');
@@ -315,9 +406,9 @@
       drawMirrorSupport(mirror);
       drawCrank(mirror, index);
     });
-    const results = beamStates(time);
+    const results = beamStates();
     results.forEach((result, index) => drawBeam(result, index, time));
-    results.forEach((result, index) => drawCollector(result.receiver, result.hit, index, time));
+    results.forEach((result, index) => drawCollector(result.receiver, result.hit, index, time, result.receiverConfig));
     state.mirrors.forEach((mirror, index) => drawMirror(mirror, index, time));
     state.level.sources.forEach((source, index) => drawSun(source, index, time));
     drawWindIndicator(time);
@@ -847,54 +938,83 @@
     context.restore();
   }
 
-  function drawCollector(point, lit, index, time) {
+  function drawCollector(point, lit, index, time, receiverConfig) {
     const collector = toWorld(point);
-    const railX = collector.x + 43;
+    const width = receiverConfig.width;
+    const height = receiverConfig.height;
     context.save();
-    context.strokeStyle = "#4b5c62";
-    context.lineWidth = 5;
-    context.beginPath();
-    context.moveTo(railX, collector.y - 43);
-    context.lineTo(railX, collector.y + 43);
-    context.stroke();
-    context.strokeStyle = "rgba(204, 218, 215, .42)";
-    context.lineWidth = 1;
-    context.beginPath();
-    context.moveTo(railX - 2, collector.y - 43);
-    context.lineTo(railX - 2, collector.y + 43);
-    context.stroke();
-    context.fillStyle = "#8c9b9e";
-    context.fillRect(railX - 7, collector.y - 39, 15, 5);
-    context.fillRect(railX - 7, collector.y + 34, 15, 5);
-    context.strokeStyle = "#829398";
-    context.lineWidth = 3;
-    context.beginPath();
-    context.moveTo(collector.x + 27, collector.y);
-    context.lineTo(railX, collector.y);
-    context.stroke();
+    if (receiverConfig.movement && receiverConfig.movement.axis === "x") {
+      const railY = collector.y + height / 2 + 16;
+      const railStart = receiverConfig.movement.min * world.width;
+      const railEnd = receiverConfig.movement.max * world.width;
+      context.strokeStyle = "#4b5c62";
+      context.lineWidth = 5;
+      context.beginPath();
+      context.moveTo(railStart, railY);
+      context.lineTo(railEnd, railY);
+      context.stroke();
+      context.strokeStyle = "rgba(204, 218, 215, .42)";
+      context.lineWidth = 1;
+      context.beginPath();
+      context.moveTo(railStart, railY - 2);
+      context.lineTo(railEnd, railY - 2);
+      context.stroke();
+      context.fillStyle = "#8c9b9e";
+      [railStart, railEnd].forEach((railX) => context.fillRect(railX - 3, railY - 6, 6, 12));
+      context.strokeStyle = "#829398";
+      context.lineWidth = 3;
+      context.beginPath();
+      context.moveTo(collector.x, collector.y + height / 2);
+      context.lineTo(collector.x, railY);
+      context.stroke();
+    } else {
+      const railX = collector.x + 43;
+      context.strokeStyle = "#4b5c62";
+      context.lineWidth = 5;
+      context.beginPath();
+      context.moveTo(railX, collector.y - 43);
+      context.lineTo(railX, collector.y + 43);
+      context.stroke();
+      context.strokeStyle = "rgba(204, 218, 215, .42)";
+      context.lineWidth = 1;
+      context.beginPath();
+      context.moveTo(railX - 2, collector.y - 43);
+      context.lineTo(railX - 2, collector.y + 43);
+      context.stroke();
+      context.fillStyle = "#8c9b9e";
+      context.fillRect(railX - 7, collector.y - 39, 15, 5);
+      context.fillRect(railX - 7, collector.y + 34, 15, 5);
+      context.strokeStyle = "#829398";
+      context.lineWidth = 3;
+      context.beginPath();
+      context.moveTo(collector.x + width / 2 - 4, collector.y);
+      context.lineTo(railX, collector.y);
+      context.stroke();
+    }
+
     context.translate(collector.x, collector.y);
     context.fillStyle = "#26363b";
     context.strokeStyle = lit ? "#f5d490" : "#809199";
     context.lineWidth = 1.5;
     context.beginPath();
-    context.roundRect(-31, -27, 62, 54, 4);
+    context.roundRect(-width / 2, -height / 2, width, height, 4);
     context.fill();
     context.stroke();
     context.fillStyle = "#364a52";
-    context.fillRect(-25, -21, 50, 42);
+    context.fillRect(-width / 2 + 6, -height / 2 + 6, width - 12, height - 12);
     context.strokeStyle = "rgba(188, 205, 207, .45)";
     context.lineWidth = 1;
-    context.strokeRect(-22, -18, 44, 36);
+    context.strokeRect(-width / 2 + 9, -height / 2 + 9, width - 18, height - 18);
     context.strokeStyle = "rgba(191, 207, 204, .25)";
     context.beginPath();
-    context.moveTo(-20, -8);
-    context.lineTo(-8, -20);
-    context.moveTo(20, 8);
-    context.lineTo(8, 20);
+    context.moveTo(-width / 2 + 11, -height / 2 + 18);
+    context.lineTo(-width / 2 + 23, -height / 2 + 6);
+    context.moveTo(width / 2 - 11, height / 2 - 18);
+    context.lineTo(width / 2 - 23, height / 2 - 6);
     context.stroke();
     context.fillStyle = "#1c292d";
-    for (const boltX of [-25, 25]) {
-      for (const boltY of [-21, 21]) {
+    for (const boltX of [-width / 2 + 6, width / 2 - 6]) {
+      for (const boltY of [-height / 2 + 6, height / 2 - 6]) {
         context.beginPath();
         context.arc(boltX, boltY, 2.2, 0, Math.PI * 2);
         context.fill();
@@ -924,25 +1044,26 @@
     context.fill();
     context.fillStyle = "rgba(222, 222, 202, .75)";
     context.font = "8px Segoe UI, sans-serif";
-    context.fillText(`COLLECTOR ${String(index + 1).padStart(2, "0")}`, -34, 39);
+    context.fillText(`COLLECTOR ${String(index + 1).padStart(2, "0")}`, -width / 2, height / 2 + 12);
     context.fillStyle = "#e0e5de";
-    context.fillRect(-4, -34, 8, 4);
+    context.fillRect(-4, -height / 2 - 7, 8, 4);
     context.fillStyle = "#324248";
-    context.fillRect(-13, 30, 26, 3);
+    context.fillRect(-13, height / 2 + 3, 26, 3);
     context.restore();
   }
 
   function updateGame(time) {
     if (!state) return;
-    const delta = lastFrameTime ? Math.min(time - lastFrameTime, 50) : 16;
-    const seconds = delta / 1000;
+    const elapsed = lastFrameTime ? Math.max(0, time - lastFrameTime) : 16;
+    const delta = Math.min(elapsed, 50);
+    const elapsedSeconds = elapsed / 1000;
     lastFrameTime = time;
 
     const direction = Number(pressedKeys.has("arrowright") || pressedKeys.has("d")) -
       Number(pressedKeys.has("arrowleft") || pressedKeys.has("a"));
     if (direction !== 0 && canInteract()) {
       const selected = state.mirrors[state.selectedMirror];
-      const target = selected.targetAngle * 180 / Math.PI + direction * settings.rotationStep * 8 * seconds;
+      const target = selected.targetAngle * 180 / Math.PI + direction * settings.rotationStep * 8 * delta / 1000;
       selected.targetAngle = Math.max(-80, Math.min(80, target)) * Math.PI / 180;
       slider.value = String(Math.round(selected.targetAngle * 180 / Math.PI));
     }
@@ -968,14 +1089,15 @@
       if (!crank.held) crank.activity = Math.max(0, crank.activity - delta / 900);
     });
     updateCrankIndicator();
-    evaluateLevel(time);
+    advanceCollectorsAndObjective(elapsedSeconds);
     return activeRotation;
   }
 
   function needsAnimation(activeRotation) {
+    const movingCollector = state.level.receivers.some((receiver) => receiver.movement && receiver.movement.speed > 0);
     return settings.motion || activeRotation || pressedKeys.size > 0 ||
       Boolean(activePointer && activePointer.type === "crank") ||
-      state.cranks.some((crank) => crank.activity > 0);
+      state.cranks.some((crank) => crank.activity > 0) || movingCollector;
   }
 
   function renderLoop(time) {
@@ -1160,7 +1282,10 @@
   window.addEventListener("keyup", handleKeyUp);
   window.addEventListener("blur", clearActiveInput);
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) clearActiveInput();
+    if (document.hidden) {
+      clearActiveInput();
+      lastFrameTime = 0;
+    }
   });
 
   window.addEventListener("resize", () => {

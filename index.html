@@ -141,6 +141,25 @@
           <h2 id="control-title">Mirror controls</h2>
           <p class="control-description" id="control-description">Adjust the mirror to redirect sunlight.</p>
           <div class="target-progress" id="target-progress" aria-live="polite"></div>
+          <div class="collector-hud" id="collector-hud">
+            <div class="collector-hud-row">
+              <span>COLLECTOR SIGNAL</span>
+              <strong class="collector-state" id="collector-state" aria-live="polite">NO LIGHT</strong>
+            </div>
+            <div class="collector-hud-row">
+              <span>MOVEMENT</span>
+              <strong id="collector-motion">STATIC</strong>
+            </div>
+            <div class="illumination-meter" id="illumination-meter" hidden>
+              <div class="collector-hud-row">
+                <span>HOLD ILLUMINATION</span>
+                <strong id="illumination-time">0.0 / 3.0 s</strong>
+              </div>
+              <div class="illumination-track" id="illumination-track" role="progressbar" aria-label="Illumination hold time" aria-valuemin="0" aria-valuemax="3" aria-valuenow="0">
+                <span id="illumination-fill"></span>
+              </div>
+            </div>
+          </div>
           <div class="mirror-selector" id="mirror-selector"></div>
           <div class="crank-status" aria-live="polite">
             <span class="crank-indicator" id="crank-indicator"></span>

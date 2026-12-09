@@ -171,6 +171,14 @@ h1 span { color: var(--gold-bright); }
 .target-progress { min-height: 28px; margin-bottom: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .progress-chip { padding: 5px 7px; border: 1px solid rgba(204,195,166,.16); color: #89918b; font-size: 8px; letter-spacing: .05em; }
 .progress-chip.lit { border-color: rgba(237,185,95,.48); color: var(--gold-bright); background: rgba(237,185,95,.08); }
+.collector-hud { margin: 0 0 12px; padding: 8px; border: 1px solid rgba(204,195,166,.13); background: rgba(12,18,18,.4); }
+.collector-hud-row { min-height: 16px; display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #818c85; font-size: 8px; letter-spacing: .09em; }
+.collector-hud-row strong { color: #b6c0b9; font-size: 8px; font-weight: 500; text-align: right; }
+.collector-hud-row .collector-state.is-lit { color: var(--gold-bright); }
+.illumination-meter { margin-top: 6px; }
+.illumination-meter[hidden] { display: none; }
+.illumination-track { height: 5px; margin-top: 5px; overflow: hidden; border: 1px solid rgba(204,195,166,.2); background: #101716; }
+.illumination-track span { display: block; width: 0; height: 100%; background: linear-gradient(90deg, #c18b43, #ffe2a0); box-shadow: 0 0 8px rgba(237,185,95,.65); transition: width .12s linear; }
 .mirror-selector { display: flex; gap: 5px; margin: 0 0 15px; }
 .mirror-select { min-width: 52px; min-height: 44px; padding: 6px 7px; border: 1px solid var(--line); background: transparent; color: #aab0a9; font-size: 9px; cursor: pointer; }
 .mirror-select.active { border-color: rgba(237,185,95,.48); color: var(--gold-bright); background: rgba(237,185,95,.08); }
@@ -262,7 +270,7 @@ kbd { display: inline-grid; min-width: 15px; height: 15px; margin: 0 2px; place-
   .game-level-title b { margin-left: 0; font-size: 7px; }
   .game-layout { grid-template-columns: 1fr; align-content: start; gap: 12px; padding: 13px 0; }
   .control-panel { display: grid; grid-template-columns: 1fr auto; column-gap: 13px; padding: 13px; }
-  .panel-label, .control-panel h2, .control-description, .target-progress, .mirror-selector, .crank-status, .debug-toggle, .console-divider, .objective-label, .objective-copy, .keyboard-hint { grid-column: 1 / -1; }
+  .panel-label, .control-panel h2, .control-description, .target-progress, .collector-hud, .mirror-selector, .crank-status, .debug-toggle, .console-divider, .objective-label, .objective-copy, .keyboard-hint { grid-column: 1 / -1; }
   .control-panel h2 { margin: 10px 0 4px; }
   .control-description { min-height: 0; margin-bottom: 8px; }
   .target-progress { min-height: 23px; margin-bottom: 5px; }

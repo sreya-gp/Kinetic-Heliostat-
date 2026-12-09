@@ -33,6 +33,25 @@
     return magnitude(subtract(a, b));
   }
 
+  function advanceWithinBounds(position, direction, distanceToTravel, minimum, maximum) {
+    const lower = Math.min(minimum, maximum);
+    const upper = Math.max(minimum, maximum);
+    const span = upper - lower;
+    if (span <= EPSILON) return { position: lower, direction: 0 };
+
+    const boundedPosition = Math.max(lower, Math.min(upper, position));
+    const normalizedDirection = direction < 0 ? -1 : 1;
+    const cycleLength = span * 2;
+    // Unfold the back-and-forth path into a wrapped cycle to preserve overshoot.
+    const phase = normalizedDirection > 0
+      ? boundedPosition - lower
+      : cycleLength - (boundedPosition - lower);
+    const nextPhase = ((phase + Math.max(0, distanceToTravel)) % cycleLength + cycleLength) % cycleLength;
+
+    if (nextPhase < span) return { position: lower + nextPhase, direction: 1 };
+    return { position: upper - (nextPhase - span), direction: -1 };
+  }
+
   function degreesToRadians(degrees) {
     return degrees * Math.PI / 180;
   }
@@ -234,6 +253,7 @@
     normalize,
     dot,
     distance,
+    advanceWithinBounds,
     degreesToRadians,
     radiansToDegrees,
     mirrorNormalFromAngle,
