@@ -72,9 +72,9 @@
         <p>A little precision turns a beam of sunlight into a beacon.</p>
       </div>
       <div class="instruction-grid">
-        <article class="info-card"><span class="info-number">01</span><span class="info-symbol">◢</span><h3>Rotate the heliostat mirror</h3><p>Use the angle slider or the − / + controls. You can also use the left and right arrow keys.</p></article>
+        <article class="info-card"><span class="info-number">01</span><span class="info-symbol">◢</span><h3>Rotate the heliostat mirror</h3><p>Select a mirror, then drag its amber handle. Use the arrow keys or A / D for smooth rotation; the slider and − / + buttons are alternatives.</p></article>
         <article class="info-card"><span class="info-number">02</span><span class="info-symbol sunlight-symbol">☼</span><h3>Reflect sunlight toward the receiver</h3><p>Adjust the mirror until its reflected beam reaches the glowing receiver. Click a mirror in the level to select it.</p></article>
-        <article class="info-card"><span class="info-number">03</span><span class="info-symbol">◎</span><h3>Light every receiver</h3><p>Level 1 teaches the alignment. Level 2 asks you to guide two beams at once.</p></article>
+        <article class="info-card"><span class="info-number">03</span><span class="info-symbol">◎</span><h3>Light every receiver</h3><p>Level 1 teaches the alignment. Level 2 asks you to guide two beams at once. Tap or drag the crank to turn its mechanism.</p></article>
       </div>
       <button class="text-button back-button" data-screen="menu"><span aria-hidden="true">←</span> Back to main menu</button>
     </section>
@@ -133,7 +133,7 @@
       </div>
       <div class="game-layout">
         <div class="playfield-wrap">
-          <canvas id="game-canvas" width="960" height="540" aria-label="Puzzle field showing sunlight, mirrors, and receivers"></canvas>
+          <canvas id="game-canvas" width="960" height="540" tabindex="0" aria-label="Puzzle field. Select a mirror, then drag its amber handle to rotate it. Drag the mechanical crank to turn it."></canvas>
           <div class="canvas-key"><span class="key-swatch"></span> SUNLIGHT <span class="key-swatch reflected"></span> REFLECTED BEAM <span class="key-swatch target"></span> RECEIVER</div>
         </div>
         <aside class="control-panel">
@@ -142,20 +142,25 @@
           <p class="control-description" id="control-description">Adjust the mirror to redirect sunlight.</p>
           <div class="target-progress" id="target-progress" aria-live="polite"></div>
           <div class="mirror-selector" id="mirror-selector"></div>
+          <div class="crank-status" aria-live="polite">
+            <span class="crank-indicator" id="crank-indicator"></span>
+            <span>MECHANICAL CRANK</span>
+            <b id="crank-state">READY</b>
+          </div>
           <div class="angle-readout"><span>REFLECTION ANGLE</span><b id="angle-value">0°</b></div>
-          <input class="angle-slider" id="angle-slider" type="range" min="-180" max="180" step="1" value="0" aria-label="Mirror angle">
-          <div class="range-labels"><span>−180°</span><span>0°</span><span>+180°</span></div>
+          <input class="angle-slider" id="angle-slider" type="range" min="-80" max="80" step="1" value="0" aria-label="Mirror angle">
+          <div class="range-labels"><span>−80°</span><span>0°</span><span>+80°</span></div>
           <div class="rotate-controls">
             <button class="rotate-button" id="rotate-left" aria-label="Rotate mirror counterclockwise">−</button>
             <button class="rotate-button rotate-primary" id="rotate-right" aria-label="Rotate mirror clockwise">+</button>
           </div>
-          <p class="keyboard-hint"><kbd>←</kbd><kbd>→</kbd> rotate selected mirror</p>
+          <p class="keyboard-hint" id="interaction-hint">Drag the amber handle to rotate · ← / → or A / D · drag the crank to turn</p>
           <div class="console-divider"></div>
           <div class="objective-label">CURRENT OBJECTIVE</div>
           <p class="objective-copy" id="objective-copy">Direct the beam to the receiver.</p>
         </aside>
       </div>
-      <div class="game-bottom"><span>HELIOSTAT ARRAY <b id="array-count">01 / 01</b></span><span>CLICK A MIRROR TO SELECT IT</span><span>WIND: <b>STEADY</b></span></div>
+      <div class="game-bottom"><span>HELIOSTAT ARRAY <b id="array-count">01 / 01</b></span><span>SELECT · DRAG HANDLE · TURN CRANK</span><span>WIND: <b>STEADY</b></span></div>
     </section>
   </main>
 

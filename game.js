@@ -18,7 +18,10 @@
 
   let state = null;
   let isPaused = false;
+  let activePointer = null;
+  const pressedKeys = new Set();
   let animationFrame = 0;
+  let lastFrameTime = 0;
   let progress = loadProgress();
   let settings = loadSettings();
 
@@ -65,6 +68,8 @@
     const target = document.querySelector(`#${name}-screen`);
     if (!target) return;
     cancelAnimationFrame(animationFrame);
+    clearActiveInput();
+    lastFrameTime = 0;
     overlay.hidden = true;
     pauseOverlay.hidden = true;
     isPaused = false;
@@ -101,14 +106,17 @@
   function startLevel(id) {
     const level = levels.find((item) => item.id === id);
     if (!level || (id === 2 && !progress.level2Unlocked)) return;
+    clearActiveInput();
     state = {
       level,
-      mirrors: level.mirrors.map((mirror) => ({ ...mirror })),
+      mirrors: level.mirrors.map((mirror) => ({ ...mirror, targetAngle: mirror.angle })),
+      cranks: level.mirrors.map(() => ({ angle: -Math.PI / 3, activity: 0, held: false })),
       selectedMirror: 0,
       solved: false,
       startedAt: performance.now()
     };
     isPaused = false;
+    lastFrameTime = 0;
     pauseOverlay.hidden = true;
     document.querySelector("#pause-button").textContent = "Ⅱ";
     document.querySelector("#pause-button").setAttribute("aria-label", "Pause game");
@@ -119,6 +127,11 @@
     document.querySelector("#control-description").textContent = level.mirrors.length === 1
       ? "Rotate the mirror to redirect sunlight into the receiver."
       : "Select each mirror and align both beams with their receivers.";
+    document.querySelector("#interaction-hint").textContent = level.mirrors.length === 1
+      ? "Drag the amber handle to rotate · ← / → or A / D · drag the crank to turn"
+      : "Select a mirror, drag its amber handle · ← / → or A / D · drag the crank";
+    document.querySelector("#crank-state").textContent = "READY";
+    document.querySelector("#crank-indicator").closest(".crank-status").classList.remove("active");
     document.querySelector("#target-progress").innerHTML = level.receivers
       .map((receiver, index) => `<span class="progress-chip" data-target="${index}">${receiver.label}</span>`).join("");
     const selector = document.querySelector("#mirror-selector");
@@ -135,10 +148,11 @@
     document.querySelector("#mirror-selector").hidden = state.mirrors.length === 1;
     syncControls();
     showScreen("game");
+    canvas.focus({ preventScroll: true });
   }
 
   function selectMirror(index) {
-    if (!state || index < 0 || index >= state.mirrors.length) return;
+    if (!canInteract() || index < 0 || index >= state.mirrors.length) return;
     state.selectedMirror = index;
     syncControls();
     drawScene(performance.now());
@@ -149,26 +163,30 @@
     const mirror = state.mirrors[state.selectedMirror];
     const degrees = Math.round(mirror.angle * 180 / Math.PI);
     document.querySelector("#angle-value").textContent = `${degrees > 0 ? "+" : ""}${degrees}°`;
-    slider.value = String(degrees);
+    slider.value = String(Math.round(mirror.targetAngle * 180 / Math.PI));
     Array.from(document.querySelectorAll(".mirror-select")).forEach((button, index) => {
       button.classList.toggle("active", index === state.selectedMirror);
       button.setAttribute("aria-pressed", String(index === state.selectedMirror));
     });
   }
 
-  function setSelectedAngle(degrees) {
-    if (!state) return;
-    state.mirrors[state.selectedMirror].angle = degrees * Math.PI / 180;
-    syncControls();
-    drawScene(performance.now());
-    evaluateLevel();
+  function canInteract() {
+    return Boolean(state) && !isPaused && !document.querySelector("#game-screen").hidden && overlay.hidden;
   }
 
-  function rotateSelected(amount) {
-    if (!state) return;
-    const current = state.mirrors[state.selectedMirror].angle * 180 / Math.PI;
-    const next = Math.max(-180, Math.min(180, Math.round(current + amount)));
-    setSelectedAngle(next);
+  function setMirrorTargetAngle(degrees) {
+    if (!canInteract()) return;
+    const bounded = Math.max(-80, Math.min(80, degrees));
+    const mirror = state.mirrors[state.selectedMirror];
+    mirror.targetAngle = bounded * Math.PI / 180;
+    slider.value = String(Math.round(bounded));
+    if (!settings.motion) startRendering();
+  }
+
+  function rotateMirror(amount) {
+    if (!canInteract()) return;
+    const current = state.mirrors[state.selectedMirror].targetAngle * 180 / Math.PI;
+    setMirrorTargetAngle(current + amount);
   }
 
   function collectorPosition(receiver, index, time) {
@@ -190,17 +208,19 @@
     });
   }
 
-  function evaluateLevel() {
+  function evaluateLevel(time = performance.now()) {
     if (!state || state.solved) return;
-    const results = beamStates();
+    const results = beamStates(time);
     results.forEach((result, index) => {
       const chip = document.querySelector(`[data-target="${index}"]`);
       if (chip) chip.classList.toggle("lit", result.hit);
     });
     const litCount = results.filter((result) => result.hit).length;
-    document.querySelector("#objective-copy").textContent = litCount === results.length
+    const objective = litCount === results.length
       ? "All receivers are active. Array synchronized."
       : `${litCount} of ${results.length} receiver${results.length === 1 ? "" : "s"} active. Keep adjusting the mirror${results.length === 1 ? "" : "s"}.`;
+    const objectiveElement = document.querySelector("#objective-copy");
+    if (objectiveElement.textContent !== objective) objectiveElement.textContent = objective;
     if (litCount === results.length) completeLevel();
   }
 
@@ -254,7 +274,7 @@
     drawWindParticles(time);
     state.mirrors.forEach((mirror, index) => {
       drawMirrorSupport(mirror);
-      drawCrank(mirror, index, time);
+      drawCrank(mirror, index);
     });
     const results = beamStates(time);
     results.forEach((result, index) => drawBeam(result, index, time));
@@ -480,28 +500,62 @@
     context.restore();
   }
 
-  function drawCrank(point, index, time) {
+  function crankGeometry(point, index) {
     const mirror = toWorld(point);
-    const gearX = mirror.x + 34;
-    const gearY = mirror.y + 62;
-    const rotation = settings.motion ? time * .001 + index * .7 : 0;
+    const gear = { x: mirror.x + 34, y: mirror.y + 62 };
+    const angle = state.cranks[index].angle;
+    return {
+      gear,
+      handle: { x: gear.x + Math.cos(angle) * 19, y: gear.y + Math.sin(angle) * 19 },
+      angle
+    };
+  }
+
+  function activateCrank(index, pointerAngle) {
+    if (!canInteract() || index < 0 || index >= state.cranks.length) return;
+    const crank = state.cranks[index];
+    crank.angle = Number.isFinite(pointerAngle) ? pointerAngle : crank.angle + .55;
+    crank.activity = 1;
+    crank.held = activePointer?.type === "crank" && activePointer.mirrorIndex === index;
+    updateCrankIndicator();
+    startRendering();
+  }
+
+  function updateCrankIndicator() {
+    const active = Boolean(state && state.cranks.some((crank) => crank.activity > .05));
+    const indicator = document.querySelector("#crank-indicator").closest(".crank-status");
+    indicator.classList.toggle("active", active);
+    const label = active ? "TURNING" : "READY";
+    const status = document.querySelector("#crank-state");
+    if (status.textContent !== label) status.textContent = label;
+  }
+
+  function drawCrank(point, index) {
+    const { gear, handle, angle } = crankGeometry(point, index);
+    const activity = state.cranks[index].activity;
     context.save();
     context.strokeStyle = "#87999b";
     context.lineWidth = 3;
     context.beginPath();
+    const mirror = toWorld(point);
     context.moveTo(mirror.x + 8, mirror.y + 27);
-    context.lineTo(gearX, gearY);
+    context.lineTo(gear.x, gear.y);
     context.stroke();
-    drawGear(gearX, gearY, 14, rotation, 8, .9);
+    if (activity > 0) {
+      context.shadowBlur = 12 * activity;
+      context.shadowColor = "#e8b960";
+    }
+    drawGear(gear.x, gear.y, 14, angle, 8, .9);
+    context.shadowBlur = 0;
     context.strokeStyle = "#d1d9d4";
     context.lineWidth = 3;
     context.beginPath();
-    context.moveTo(gearX, gearY);
-    context.lineTo(gearX + Math.cos(rotation) * 19, gearY + Math.sin(rotation) * 19);
+    context.moveTo(gear.x, gear.y);
+    context.lineTo(handle.x, handle.y);
     context.stroke();
     context.fillStyle = "#d1d9d4";
     context.beginPath();
-    context.arc(gearX + Math.cos(rotation) * 19, gearY + Math.sin(rotation) * 19, 4, 0, Math.PI * 2);
+    context.arc(handle.x, handle.y, 4 + activity * 2, 0, Math.PI * 2);
     context.fill();
     context.restore();
   }
@@ -610,12 +664,29 @@
     context.translate(mirror.x, mirror.y);
     context.rotate(point.angle);
     if (isSelected) {
-      context.strokeStyle = "rgba(255, 213, 139, .25)";
+      context.strokeStyle = "rgba(255, 213, 139, .42)";
       context.setLineDash([4, 5]);
       context.beginPath();
-      context.arc(0, 0, 40 + Math.sin(time / 220) * 2, 0, Math.PI * 2);
+      context.arc(0, 0, 50 + Math.sin(time / 220) * 2, 0, Math.PI * 2);
       context.stroke();
       context.setLineDash([]);
+      context.strokeStyle = "rgba(255, 215, 139, .64)";
+      context.lineWidth = 1;
+      context.beginPath();
+      context.moveTo(0, 0);
+      context.lineTo(50, 0);
+      context.stroke();
+      context.fillStyle = "#182124";
+      context.strokeStyle = "#ffd78b";
+      context.lineWidth = 2;
+      context.beginPath();
+      context.arc(50, 0, 11, 0, Math.PI * 2);
+      context.fill();
+      context.stroke();
+      context.fillStyle = "#ffd78b";
+      context.beginPath();
+      context.arc(50, 0, 4, 0, Math.PI * 2);
+      context.fill();
     }
     context.shadowBlur = isSelected ? 15 : 7;
     context.shadowColor = "#e9dcb6";
@@ -748,20 +819,70 @@
     context.restore();
   }
 
+  function updateGame(time) {
+    if (!state) return;
+    const delta = lastFrameTime ? Math.min(time - lastFrameTime, 50) : 16;
+    const seconds = delta / 1000;
+    lastFrameTime = time;
+
+    const direction = Number(pressedKeys.has("arrowright") || pressedKeys.has("d")) -
+      Number(pressedKeys.has("arrowleft") || pressedKeys.has("a"));
+    if (direction !== 0 && canInteract()) {
+      const selected = state.mirrors[state.selectedMirror];
+      const target = selected.targetAngle * 180 / Math.PI + direction * settings.rotationStep * 8 * seconds;
+      selected.targetAngle = Math.max(-80, Math.min(80, target)) * Math.PI / 180;
+      slider.value = String(Math.round(selected.targetAngle * 180 / Math.PI));
+    }
+
+    let activeRotation = false;
+    state.mirrors.forEach((mirror, index) => {
+      const difference = mirror.targetAngle - mirror.angle;
+      if (Math.abs(difference) > .0008) {
+        mirror.angle += difference * (1 - Math.exp(-delta / 72));
+        activeRotation = true;
+      } else {
+        mirror.angle = mirror.targetAngle;
+      }
+      if (index === state.selectedMirror) {
+        const degrees = Math.round(mirror.angle * 180 / Math.PI);
+        const angleLabel = `${degrees > 0 ? "+" : ""}${degrees}°`;
+        const readout = document.querySelector("#angle-value");
+        if (readout.textContent !== angleLabel) readout.textContent = angleLabel;
+      }
+    });
+
+    state.cranks.forEach((crank) => {
+      if (!crank.held) crank.activity = Math.max(0, crank.activity - delta / 900);
+    });
+    updateCrankIndicator();
+    evaluateLevel(time);
+    return activeRotation;
+  }
+
+  function needsAnimation(activeRotation) {
+    return settings.motion || activeRotation || pressedKeys.size > 0 ||
+      Boolean(activePointer && activePointer.type === "crank") ||
+      state.cranks.some((crank) => crank.activity > 0);
+  }
+
   function renderLoop(time) {
     if (!state || isPaused || document.querySelector("#game-screen").hidden || !overlay.hidden) return;
+    const activeRotation = updateGame(time);
     drawScene(time);
-    if (settings.motion) animationFrame = requestAnimationFrame(renderLoop);
+    if (needsAnimation(activeRotation)) animationFrame = requestAnimationFrame(renderLoop);
+    else animationFrame = 0;
   }
 
   function startRendering() {
     cancelAnimationFrame(animationFrame);
+    lastFrameTime = 0;
     animationFrame = requestAnimationFrame(renderLoop);
   }
 
   function togglePause() {
     if (!state || document.querySelector("#game-screen").hidden || !overlay.hidden) return;
     isPaused = !isPaused;
+    if (isPaused) clearActiveInput();
     pauseOverlay.hidden = !isPaused;
     const pauseButton = document.querySelector("#pause-button");
     pauseButton.textContent = isPaused ? "▶" : "Ⅱ";
@@ -769,6 +890,126 @@
     pauseButton.title = isPaused ? "Resume game" : "Pause game";
     if (isPaused) cancelAnimationFrame(animationFrame);
     else startRendering();
+  }
+
+  function getCanvasPoint(event) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: (event.clientX - rect.left) * world.width / rect.width,
+      y: (event.clientY - rect.top) * world.height / rect.height
+    };
+  }
+
+  function getMirrorHandlePoint(mirror) {
+    const center = toWorld(mirror);
+    return {
+      x: center.x + Math.cos(mirror.angle) * 50,
+      y: center.y + Math.sin(mirror.angle) * 50
+    };
+  }
+
+  function getMirrorSurfaceDistance(mirror, point) {
+    const center = toWorld(mirror);
+    const dx = point.x - center.x;
+    const dy = point.y - center.y;
+    const localX = dx * Math.cos(mirror.angle) + dy * Math.sin(mirror.angle);
+    const localY = -dx * Math.sin(mirror.angle) + dy * Math.cos(mirror.angle);
+    return Math.hypot(Math.max(0, Math.abs(localX) - 34), Math.max(0, Math.abs(localY) - 14));
+  }
+
+  function findPointerTarget(point, event) {
+    const rect = canvas.getBoundingClientRect();
+    const cssRadius = event.pointerType === "touch" ? 23 : 17;
+    const hitRadius = cssRadius * world.width / rect.width;
+    const candidates = [];
+
+    state.mirrors.forEach((mirror, index) => {
+      const handle = getMirrorHandlePoint(mirror);
+      const crank = crankGeometry(mirror, index);
+      const mirrorDistance = getMirrorSurfaceDistance(mirror, point);
+      const handleDistance = Math.hypot(point.x - handle.x, point.y - handle.y);
+      const crankDistance = Math.min(
+        Math.hypot(point.x - crank.gear.x, point.y - crank.gear.y),
+        Math.hypot(point.x - crank.handle.x, point.y - crank.handle.y)
+      );
+      if (mirrorDistance <= hitRadius) candidates.push({ type: "select", index, distance: mirrorDistance, hitRadius });
+      if (handleDistance <= hitRadius) candidates.push({ type: "mirror", index, distance: handleDistance, hitRadius });
+      if (crankDistance <= hitRadius + 10) candidates.push({ type: "crank", index, distance: crankDistance, hitRadius: hitRadius + 10 });
+    });
+
+    candidates.sort((a, b) => a.distance / a.hitRadius - b.distance / b.hitRadius);
+    return candidates[0] || null;
+  }
+
+  function handlePointerDown(event) {
+    if (!canInteract() || (event.pointerType === "mouse" && event.button !== 0)) return;
+    const target = findPointerTarget(getCanvasPoint(event), event);
+    if (!target) return;
+    event.preventDefault();
+    canvas.focus({ preventScroll: true });
+    selectMirror(target.index);
+    activePointer = { pointerId: event.pointerId, type: target.type, mirrorIndex: target.index };
+    canvas.setPointerCapture(event.pointerId);
+
+    if (target.type === "crank") {
+      const point = getCanvasPoint(event);
+      const { gear } = crankGeometry(state.mirrors[target.index], target.index);
+      activateCrank(target.index, Math.atan2(point.y - gear.y, point.x - gear.x));
+    }
+  }
+
+  function handlePointerMove(event) {
+    if (!activePointer || event.pointerId !== activePointer.pointerId || !canInteract()) return;
+    event.preventDefault();
+    const point = getCanvasPoint(event);
+
+    if (activePointer.type === "mirror") {
+      const mirror = toWorld(state.mirrors[activePointer.mirrorIndex]);
+      const degrees = Math.atan2(point.y - mirror.y, point.x - mirror.x) * 180 / Math.PI;
+      setMirrorTargetAngle(degrees);
+    } else if (activePointer.type === "crank") {
+      const { gear } = crankGeometry(state.mirrors[activePointer.mirrorIndex], activePointer.mirrorIndex);
+      const crank = state.cranks[activePointer.mirrorIndex];
+      crank.angle = Math.atan2(point.y - gear.y, point.x - gear.x);
+      crank.activity = 1;
+      updateCrankIndicator();
+      startRendering();
+    }
+  }
+
+  function handlePointerUp(event) {
+    if (!activePointer || event.pointerId !== activePointer.pointerId) return;
+    const pointerId = activePointer.pointerId;
+    if (activePointer.type === "crank" && state) state.cranks[activePointer.mirrorIndex].held = false;
+    activePointer = null;
+    updateCrankIndicator();
+    if (canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId);
+    if (!isPaused && !document.querySelector("#game-screen").hidden) startRendering();
+  }
+
+  function handleKeyDown(event) {
+    if (!canInteract()) return;
+    if (event.target instanceof HTMLElement &&
+      (event.target.matches("input, select, textarea") || event.target.isContentEditable)) return;
+
+    const key = event.key.toLowerCase();
+    if (!["arrowleft", "arrowright", "a", "d"].includes(key)) return;
+    event.preventDefault();
+    pressedKeys.add(key);
+    if (!animationFrame) startRendering();
+  }
+
+  function handleKeyUp(event) {
+    pressedKeys.delete(event.key.toLowerCase());
+  }
+
+  function clearActiveInput() {
+    pressedKeys.clear();
+    if (activePointer && activePointer.type === "crank" && state) {
+      state.cranks[activePointer.mirrorIndex].held = false;
+    }
+    activePointer = null;
+    updateCrankIndicator();
   }
 
   document.querySelectorAll("[data-screen]").forEach((button) => {
@@ -780,37 +1021,19 @@
   document.querySelector("#pause-button").addEventListener("click", togglePause);
   document.querySelector("#resume-button").addEventListener("click", togglePause);
   document.querySelector("#pause-restart").addEventListener("click", () => startLevel(state.level.id));
-  document.querySelector("#rotate-left").addEventListener("click", () => rotateSelected(-settings.rotationStep));
-  document.querySelector("#rotate-right").addEventListener("click", () => rotateSelected(settings.rotationStep));
-  slider.addEventListener("input", () => setSelectedAngle(Number(slider.value)));
-
-  canvas.addEventListener("click", (event) => {
-    if (!state || isPaused || state.mirrors.length < 2) return;
-    const rect = canvas.getBoundingClientRect();
-    const x = (event.clientX - rect.left) / rect.width;
-    const y = (event.clientY - rect.top) / rect.height;
-    let nearest = -1;
-    let distance = Infinity;
-    state.mirrors.forEach((mirror, index) => {
-      const candidate = Math.hypot(mirror.x - x, mirror.y - y);
-      if (candidate < distance) {
-        nearest = index;
-        distance = candidate;
-      }
-    });
-    if (distance < .075) selectMirror(nearest);
-  });
-
-  window.addEventListener("keydown", (event) => {
-    if (!state || isPaused || document.querySelector("#game-screen").hidden || overlay.hidden === false) return;
-    if (event.target instanceof HTMLElement && ["INPUT", "SELECT", "TEXTAREA", "BUTTON"].includes(event.target.tagName)) return;
-    if (event.key === "ArrowLeft") {
-      event.preventDefault();
-      rotateSelected(-settings.rotationStep);
-    } else if (event.key === "ArrowRight") {
-      event.preventDefault();
-      rotateSelected(settings.rotationStep);
-    }
+  document.querySelector("#rotate-left").addEventListener("click", () => rotateMirror(-settings.rotationStep));
+  document.querySelector("#rotate-right").addEventListener("click", () => rotateMirror(settings.rotationStep));
+  slider.addEventListener("input", () => setMirrorTargetAngle(Number(slider.value)));
+  canvas.addEventListener("pointerdown", handlePointerDown);
+  canvas.addEventListener("pointermove", handlePointerMove);
+  window.addEventListener("pointerup", handlePointerUp);
+  window.addEventListener("pointercancel", handlePointerUp);
+  canvas.addEventListener("lostpointercapture", handlePointerUp);
+  window.addEventListener("keydown", handleKeyDown);
+  window.addEventListener("keyup", handleKeyUp);
+  window.addEventListener("blur", clearActiveInput);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) clearActiveInput();
   });
 
   window.addEventListener("resize", () => {
