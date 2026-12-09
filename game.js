@@ -5,7 +5,9 @@
   const physics = window.KineticPhysics;
   const storageKey = "kineticHeliostatProgress";
   const recordsKey = "kineticHeliostatRecords";
+  const campaignStatsKey = "kineticHeliostatCampaignStats";
   const settingsKey = "kineticHeliostatSettings";
+  const medalRanks = { BRONZE: 1, SILVER: 2, GOLD: 3 };
   const canvas = document.querySelector("#game-canvas");
   const context = canvas.getContext("2d");
   const screens = Array.from(document.querySelectorAll(".screen"));
@@ -60,6 +62,8 @@
   let lastFrameTime = 0;
   let progress = loadProgress();
   let records = loadRecords();
+  let campaignStatsSaveFailed = false;
+  let campaignStats = loadCampaignStats();
   let settings = loadSettings();
   let audioContext = null;
   let masterGain = null;
@@ -120,6 +124,196 @@
       console.warn("Could not save level records.", error);
       return false;
     }
+  }
+
+  function loadCampaignStats() {
+    let saved = {};
+    try {
+      saved = JSON.parse(localStorage.getItem(campaignStatsKey) || "{}");
+    } catch (error) {
+      console.warn("Could not read saved campaign statistics.", error);
+    }
+    if (!saved || typeof saved !== "object" || Array.isArray(saved)) saved = {};
+
+    const validLevelIds = new Set(levels.map((level) => level.id));
+    const completedLevelIds = new Set();
+    const savedCompletions = Array.isArray(saved.completedLevelIds) ? saved.completedLevelIds : [];
+    savedCompletions.concat(progress.completed).forEach((id) => {
+      if (validLevelIds.has(id)) completedLevelIds.add(id);
+    });
+
+    const medalsByLevel = {};
+    if (saved.medalsByLevel && typeof saved.medalsByLevel === "object" &&
+      !Array.isArray(saved.medalsByLevel)) {
+      Object.entries(saved.medalsByLevel).forEach(([id, rating]) => {
+        const levelId = Number(id);
+        if (validLevelIds.has(levelId) && completedLevelIds.has(levelId) && medalRanks[rating]) {
+          medalsByLevel[levelId] = rating;
+        }
+      });
+    }
+    Object.entries(records).forEach(([id, record]) => {
+      const levelId = Number(id);
+      if (completedLevelIds.has(levelId) &&
+        medalRanks[record.bestRating] > (medalRanks[medalsByLevel[levelId]] || 0)) {
+        medalsByLevel[levelId] = record.bestRating;
+      }
+    });
+
+    return {
+      totalPlayTimeSeconds: Number.isFinite(saved.totalPlayTimeSeconds) && saved.totalPlayTimeSeconds >= 0
+        ? saved.totalPlayTimeSeconds
+        : 0,
+      completedLevelIds: Array.from(completedLevelIds),
+      medalsByLevel
+    };
+  }
+
+  function saveCampaignStats() {
+    try {
+      localStorage.setItem(campaignStatsKey, JSON.stringify(campaignStats));
+      campaignStatsSaveFailed = false;
+      return true;
+    } catch (error) {
+      console.warn("Could not save campaign statistics.", error);
+      campaignStatsSaveFailed = true;
+      return false;
+    }
+  }
+
+  function getCampaignSummary() {
+    const validLevelIds = new Set(levels.map((level) => level.id));
+    const completedLevelIds = new Set(
+      campaignStats.completedLevelIds.concat(progress.completed).filter((id) => validLevelIds.has(id))
+    );
+    const medalsByLevel = { ...campaignStats.medalsByLevel };
+    Object.entries(records).forEach(([id, record]) => {
+      const levelId = Number(id);
+      if (completedLevelIds.has(levelId) &&
+        medalRanks[record.bestRating] > (medalRanks[medalsByLevel[levelId]] || 0)) {
+        medalsByLevel[levelId] = record.bestRating;
+      }
+    });
+    const medalCounts = { BRONZE: 0, SILVER: 0, GOLD: 0 };
+    Object.entries(medalsByLevel).forEach(([id, rating]) => {
+      if (completedLevelIds.has(Number(id)) && medalCounts[rating] !== undefined) medalCounts[rating] += 1;
+    });
+    return {
+      completedCount: completedLevelIds.size,
+      completionPercent: Math.round(completedLevelIds.size / levels.length * 100),
+      medalCounts,
+      completedAll: completedLevelIds.size === levels.length
+    };
+  }
+
+  function registerCampaignCompletion(levelId, rating) {
+    if (!campaignStats.completedLevelIds.includes(levelId)) {
+      campaignStats.completedLevelIds.push(levelId);
+    }
+    const recordedRating = records[levelId] ? records[levelId].bestRating : null;
+    const recordRating = (medalRanks[rating] || 0) > (medalRanks[recordedRating] || 0)
+      ? rating
+      : recordedRating || rating;
+    const currentRating = campaignStats.medalsByLevel[levelId];
+    if (medalRanks[recordRating] > (medalRanks[currentRating] || 0)) {
+      campaignStats.medalsByLevel[levelId] = recordRating;
+    }
+    saveCampaignStats();
+  }
+
+  function persistCampaignPlayTime() {
+    if (!state) return true;
+    const savedSeconds = state.campaignTimeSavedSeconds || 0;
+    const elapsedSinceSave = Math.max(0, state.elapsedSeconds - savedSeconds);
+    if (elapsedSinceSave < 0.001) return true;
+    state.campaignTimeLastAttemptSeconds = state.elapsedSeconds;
+    const previousTotal = campaignStats.totalPlayTimeSeconds;
+    campaignStats.totalPlayTimeSeconds += elapsedSinceSave;
+    if (!saveCampaignStats()) {
+      campaignStats.totalPlayTimeSeconds = previousTotal;
+      return false;
+    }
+    state.campaignTimeSavedSeconds = state.elapsedSeconds;
+    return true;
+  }
+
+  function formatCampaignTime(totalSeconds) {
+    const elapsed = Math.floor(totalSeconds);
+    const hours = Math.floor(elapsed / 3600);
+    const minutes = Math.floor(elapsed % 3600 / 60);
+    const seconds = elapsed % 60;
+    if (hours > 0) return `${hours}h ${String(minutes).padStart(2, "0")}m`;
+    return `${minutes}m ${String(seconds).padStart(2, "0")}s`;
+  }
+
+  function renderCampaignSummary() {
+    const summary = getCampaignSummary();
+    document.querySelector("#campaign-total-time").textContent =
+      formatCampaignTime(campaignStats.totalPlayTimeSeconds);
+    document.querySelector("#campaign-completed-total").textContent =
+      `${summary.completedCount} / ${levels.length}`;
+    document.querySelector("#campaign-completion-percent").textContent =
+      `${summary.completionPercent}%`;
+    document.querySelector("#campaign-bronze-count").textContent = String(summary.medalCounts.BRONZE);
+    document.querySelector("#campaign-silver-count").textContent = String(summary.medalCounts.SILVER);
+    document.querySelector("#campaign-gold-count").textContent = String(summary.medalCounts.GOLD);
+    document.querySelector("#campaign-storage-notice").hidden = !campaignStatsSaveFailed;
+
+    const achievements = [
+      {
+        title: "Campaign finisher",
+        detail: `${summary.completedCount} of ${levels.length} expeditions restored`,
+        earned: summary.completedAll
+      },
+      {
+        title: "Gold standard",
+        detail: `${summary.medalCounts.GOLD} Gold ${summary.medalCounts.GOLD === 1 ? "medal" : "medals"} earned`,
+        earned: summary.medalCounts.GOLD > 0
+      },
+      {
+        title: "Full medal spectrum",
+        detail: "Earn at least one Bronze, Silver, and Gold medal",
+        earned: Object.values(summary.medalCounts).every((count) => count > 0)
+      }
+    ];
+    const list = document.querySelector("#campaign-achievements");
+    list.replaceChildren();
+    achievements.forEach((achievement) => {
+      const item = document.createElement("li");
+      item.className = achievement.earned ? "earned" : "";
+      const title = document.createElement("span");
+      title.textContent = `${achievement.title} — ${achievement.detail}`;
+      const status = document.createElement("span");
+      status.className = "achievement-status";
+      status.textContent = achievement.earned ? "ACHIEVED" : "IN PROGRESS";
+      item.append(title, status);
+      list.append(item);
+    });
+  }
+
+  function showCampaignResults() {
+    if (!getCampaignSummary().completedAll) return;
+    renderCampaignSummary();
+    document.querySelector("#campaign-results-view").hidden = false;
+    document.querySelector("#campaign-ending-view").hidden = true;
+    document.querySelector("#victory-overlay .victory-panel")
+      .setAttribute("aria-labelledby", "victory-title");
+    overlay.hidden = false;
+    document.querySelector("#campaign-ending").focus();
+  }
+
+  function playCampaignEnding() {
+    if (!getCampaignSummary().completedAll) return;
+    document.querySelector("#campaign-results-view").hidden = true;
+    document.querySelector("#campaign-ending-view").hidden = false;
+    document.querySelector("#victory-overlay .victory-panel")
+      .setAttribute("aria-labelledby", "campaign-ending-title");
+    overlay.hidden = false;
+    const scene = document.querySelector(".ending-scene");
+    scene.classList.remove("is-playing");
+    void scene.offsetWidth;
+    scene.classList.add("is-playing");
+    document.querySelector("#campaign-ending-title").focus();
   }
 
   function formatElapsedTime(seconds) {
@@ -290,6 +484,7 @@
   function showScreen(name) {
     const target = document.querySelector(`#${name}-screen`);
     if (!target) return;
+    persistCampaignPlayTime();
     cancelAnimationFrame(animationFrame);
     clearActiveInput();
     lastFrameTime = 0;
@@ -307,6 +502,7 @@
 
   function renderLevelCards() {
     levelGrid.replaceChildren();
+    document.querySelector("#replay-ending-levels").disabled = !getCampaignSummary().completedAll;
     document.querySelector("#campaign-count").textContent = String(levels.length);
     document.querySelector("#campaign-total").textContent =
       `01 / ${String(levels.length).padStart(2, "0")}`;
@@ -366,6 +562,7 @@
     const level = levels.find((item) => item.id === id);
     if (!level || !isLevelUnlocked(level)) return;
     if (settings.soundEnabled) getAudioContext();
+    persistCampaignPlayTime();
     clearActiveInput();
     state = {
       level,
@@ -399,6 +596,8 @@
       hintElapsed: 0,
       hintIndex: 0,
       elapsedSeconds: 0,
+      campaignTimeSavedSeconds: 0,
+      campaignTimeLastAttemptSeconds: 0,
       moves: 0
     };
     sliderActionStart = null;
@@ -410,10 +609,15 @@
     pauseOverlay.hidden = true;
     document.querySelector("#performance-result").hidden = true;
     document.querySelector("#campaign-summary").hidden = true;
+    document.querySelector("#campaign-results-view").hidden = false;
+    document.querySelector("#campaign-ending-view").hidden = true;
     document.querySelector("#campaign-replay").hidden = true;
+    document.querySelector("#campaign-ending").hidden = true;
     document.querySelector("#campaign-menu").hidden = true;
     document.querySelector("#victory-next").hidden = false;
     document.querySelector("#victory-overlay [data-screen='levels']").hidden = false;
+    document.querySelector("#victory-overlay .victory-panel")
+      .setAttribute("aria-labelledby", "victory-title");
     document.querySelector("#pause-button").textContent = "Ⅱ";
     document.querySelector("#pause-button").setAttribute("aria-label", "Pause game");
     document.querySelector("#hud-level").textContent = `LEVEL ${String(level.id).padStart(2, "0")}`;
@@ -769,6 +973,7 @@
   function completeLevel() {
     if (!state || state.solved) return;
     state.solved = true;
+    persistCampaignPlayTime();
     playSound("complete");
     state.objectiveStatus = "COMPLETE";
     renderObjectiveStatus();
@@ -779,6 +984,8 @@
     if (!progress.completed.includes(state.level.id)) progress.completed.push(state.level.id);
     if (state.level.id === 1) progress.level2Unlocked = true;
     saveProgress();
+    registerCampaignCompletion(state.level.id, rating);
+    persistCampaignPlayTime();
     const isLast = state.level.id === levels.length;
     document.querySelector("#victory-eyebrow").textContent =
       isLast ? "CAMPAIGN COMPLETE" : "ARRAY SYNCHRONIZED";
@@ -815,14 +1022,18 @@
     }
     const campaignSummary = document.querySelector("#campaign-summary");
     campaignSummary.hidden = !isLast;
-    document.querySelector("#campaign-completed-total").textContent =
-      `${levels.filter((level) => progress.completed.includes(level.id)).length} / ${levels.length}`;
+    if (isLast) renderCampaignSummary();
+    document.querySelector("#campaign-results-view").hidden = false;
+    document.querySelector("#campaign-ending-view").hidden = true;
+    document.querySelector("#victory-overlay .victory-panel")
+      .setAttribute("aria-labelledby", "victory-title");
     const nextButton = document.querySelector("#victory-next");
     nextButton.hidden = isLast;
     nextButton.innerHTML = 'Continue <span class="button-arrow">↗</span>';
     nextButton.onclick = () => startLevel(state.level.id + 1);
     document.querySelector("#victory-overlay [data-screen='levels']").hidden = isLast;
     document.querySelector("#campaign-replay").hidden = !isLast;
+    document.querySelector("#campaign-ending").hidden = !isLast;
     document.querySelector("#campaign-menu").hidden = !isLast;
     cancelAnimationFrame(animationFrame);
     overlay.hidden = false;
@@ -1562,6 +1773,10 @@
     const controlDeltaSeconds = Math.min(elapsedSeconds, .05);
     lastFrameTime = time;
     state.elapsedSeconds += elapsedSeconds;
+    if (state.elapsedSeconds - state.campaignTimeLastAttemptSeconds >= 5) {
+      state.campaignTimeLastAttemptSeconds = state.elapsedSeconds;
+      persistCampaignPlayTime();
+    }
 
     const direction = Number(pressedKeys.has("arrowright") || pressedKeys.has("d")) -
       Number(pressedKeys.has("arrowleft") || pressedKeys.has("a"));
@@ -1705,6 +1920,7 @@
 
   function togglePause() {
     if (!state || document.querySelector("#game-screen").hidden || !overlay.hidden) return;
+    persistCampaignPlayTime();
     isPaused = !isPaused;
     if (isPaused) clearActiveInput();
     pauseOverlay.hidden = !isPaused;
@@ -1908,6 +2124,12 @@
   document.querySelector('[data-action="levels"]').addEventListener("click", () => showScreen("levels"));
   resetRecordsButton.addEventListener("click", resetPersonalRecords);
   document.querySelector("#campaign-replay").addEventListener("click", () => startLevel(1));
+  document.querySelector("#campaign-ending").addEventListener("click", playCampaignEnding);
+  document.querySelector("#replay-ending-levels").addEventListener("click", playCampaignEnding);
+  document.querySelector("#ending-replay").addEventListener("click", playCampaignEnding);
+  document.querySelector("#ending-results").addEventListener("click", showCampaignResults);
+  document.querySelector("#ending-menu").addEventListener("click", () => showScreen("menu"));
+  document.querySelector("#ending-campaign-replay").addEventListener("click", () => startLevel(1));
   document.querySelector("#guided-tutorial").addEventListener("click", () => openTutorial("how-to"));
   document.querySelector("#tutorial-previous").addEventListener("click", () => {
     tutorialStep = Math.max(0, tutorialStep - 1);
@@ -1950,10 +2172,12 @@
   window.addEventListener("blur", clearActiveInput);
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
+      persistCampaignPlayTime();
       clearActiveInput();
       lastFrameTime = 0;
     }
   });
+  window.addEventListener("pagehide", persistCampaignPlayTime);
 
   window.addEventListener("resize", () => {
     if (state && !isPaused && !document.querySelector("#game-screen").hidden) drawScene(performance.now());
@@ -1973,5 +2197,6 @@
     updateMasterGain();
   });
   soundVolume.addEventListener("change", saveSettings);
+  saveCampaignStats();
   showScreen("menu");
 })();

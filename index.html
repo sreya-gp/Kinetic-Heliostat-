@@ -64,7 +64,10 @@
       <div class="level-grid" id="level-grid"></div>
       <div class="campaign-tools">
         <p id="rating-guide">One move is a discrete mirror adjustment or crank action. Silver and Gold require meeting both level-specific targets; every completion earns a medal.</p>
-        <button class="text-button record-reset" id="reset-records" type="button">Reset personal records</button>
+        <div class="campaign-tool-actions">
+          <button class="text-button record-reset" id="replay-ending-levels" type="button" disabled>Replay campaign ending</button>
+          <button class="text-button record-reset" id="reset-records" type="button">Reset personal records</button>
+        </div>
       </div>
       <button class="text-button back-button" data-screen="menu"><span aria-hidden="true">←</span> Back to main menu</button>
     </section>
@@ -229,26 +232,61 @@
 
   <div class="victory-overlay" id="victory-overlay" hidden>
     <div class="victory-panel" role="dialog" aria-modal="true" aria-labelledby="victory-title">
-      <div class="victory-sun" aria-hidden="true">✦</div>
-      <div class="eyebrow"><span class="eyebrow-line"></span> <span id="victory-eyebrow">ARRAY SYNCHRONIZED</span></div>
-      <h2 id="victory-title">Light <span>restored.</span></h2>
-      <p id="victory-copy">The receiver is active. The observatory is one step closer.</p>
-      <div class="performance-result" id="performance-result" hidden>
-        <div class="performance-heading"><span>LEVEL RATING</span><b id="performance-rating">BRONZE</b></div>
-        <p id="performance-stats"></p>
-        <p class="record-notice" id="performance-record"></p>
+      <div id="campaign-results-view">
+        <div class="victory-sun" aria-hidden="true">✦</div>
+        <div class="eyebrow"><span class="eyebrow-line"></span> <span id="victory-eyebrow">ARRAY SYNCHRONIZED</span></div>
+        <h2 id="victory-title">Light <span>restored.</span></h2>
+        <p id="victory-copy">The receiver is active. The observatory is one step closer.</p>
+        <div class="performance-result" id="performance-result" hidden>
+          <div class="performance-heading"><span>LEVEL RATING</span><b id="performance-rating">BRONZE</b></div>
+          <p id="performance-stats"></p>
+          <p class="record-notice" id="performance-record"></p>
+        </div>
+        <section class="campaign-summary" id="campaign-summary" aria-label="Campaign results" hidden>
+          <div class="campaign-stat-grid">
+            <div class="campaign-stat"><span>TOTAL ACTIVE TIME</span><strong id="campaign-total-time">0m 00s</strong></div>
+            <div class="campaign-stat"><span>LEVELS COMPLETED</span><strong id="campaign-completed-total">0 / 5</strong></div>
+            <div class="campaign-stat"><span>CAMPAIGN COMPLETE</span><strong id="campaign-completion-percent">0%</strong></div>
+          </div>
+          <div class="campaign-medals" aria-label="Best medals earned per level">
+            <span class="medal-count bronze-count">Bronze <b id="campaign-bronze-count">0</b></span>
+            <span class="medal-count silver-count">Silver <b id="campaign-silver-count">0</b></span>
+            <span class="medal-count gold-count">Gold <b id="campaign-gold-count">0</b></span>
+          </div>
+          <p class="campaign-medal-note">Medal totals use each level’s highest medal, so replaying a level never adds duplicates.</p>
+          <h3 class="achievement-heading">CAMPAIGN ACHIEVEMENTS</h3>
+          <ul class="campaign-achievements" id="campaign-achievements" aria-live="polite"></ul>
+          <p class="campaign-storage-notice" id="campaign-storage-notice" role="status" hidden>Campaign statistics could not be saved. Check browser storage permissions.</p>
+        </section>
+        <div class="victory-actions" id="campaign-results-actions">
+          <button class="menu-button primary-button" id="campaign-ending" type="button" hidden>Watch the ending <span class="button-arrow">✦</span></button>
+          <button class="menu-button primary-button" id="campaign-replay" type="button" hidden>Replay campaign <span class="button-arrow">↻</span></button>
+          <button class="text-button" id="campaign-menu" type="button" data-screen="menu" hidden>Return to main menu</button>
+          <button class="menu-button primary-button" id="victory-next">Continue <span class="button-arrow">↗</span></button>
+          <button class="text-button" data-screen="levels">Return to levels</button>
+        </div>
       </div>
-      <section class="campaign-summary" id="campaign-summary" aria-label="Campaign results" hidden>
-        <span>LEVELS COMPLETED</span>
-        <strong id="campaign-completed-total">5 / 5</strong>
-        <p>The observatory is fully powered.</p>
+      <section class="campaign-ending-view" id="campaign-ending-view" aria-labelledby="campaign-ending-title" hidden>
+        <div class="ending-scene" aria-hidden="true">
+          <span class="ending-sun"></span>
+          <span class="ending-horizon"></span>
+          <span class="ending-beam"></span>
+        </div>
+        <div class="eyebrow"><span class="eyebrow-line"></span> OBSERVATORY REAWAKENED</div>
+        <h2 id="campaign-ending-title" tabindex="-1">A brighter <span>horizon.</span></h2>
+        <p class="ending-copy">The final mirror turns. Sunlight travels through the heliostat array, and the silent observatory glows to life. Your steady hands have carried the light across every expedition.</p>
+        <ol class="ending-chapters" aria-label="Ending sequence">
+          <li>THE ARRAY ANSWERS</li>
+          <li>THE OBSERVATORY AWAKENS</li>
+          <li>A NEW DAY BEGINS</li>
+        </ol>
+        <div class="victory-actions ending-actions">
+          <button class="menu-button primary-button" id="ending-replay" type="button">Replay ending</button>
+          <button class="text-button" id="ending-results" type="button">Campaign results</button>
+          <button class="text-button" id="ending-menu" type="button">Return to main menu</button>
+          <button class="text-button" id="ending-campaign-replay" type="button">Replay campaign</button>
+        </div>
       </section>
-      <div class="victory-actions">
-        <button class="menu-button primary-button" id="campaign-replay" type="button" hidden>Replay campaign <span class="button-arrow">↻</span></button>
-        <button class="text-button" id="campaign-menu" type="button" data-screen="menu" hidden>Return to main menu</button>
-        <button class="menu-button primary-button" id="victory-next">Continue <span class="button-arrow">↗</span></button>
-        <button class="text-button" data-screen="levels">Return to levels</button>
-      </div>
     </div>
   </div>
 
