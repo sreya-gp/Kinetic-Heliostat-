@@ -128,6 +128,36 @@ h1 span { color: var(--gold-bright); }
 .campaign-tools p { max-width: 470px; margin: 0; color: var(--muted); font-size: 10px; line-height: 1.6; }
 .campaign-tool-actions { display: flex; align-items: center; gap: 8px; }
 .record-reset { min-height: 40px; padding: 8px 11px; border: 1px solid var(--line); white-space: nowrap; }
+.save-slot-grid, .challenge-grid { display: grid; width: min(900px, 100%); grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.save-slot-card, .challenge-card { min-width: 0; min-height: 225px; padding: 18px; display: flex; flex-direction: column; border: 1px solid var(--line); background: linear-gradient(145deg, rgba(33,42,40,.95), rgba(21,28,28,.98)); }
+.save-slot-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.save-slot-heading h3, .challenge-card h3 { margin: 0; font: 600 19px var(--font-display); }
+.save-slot-state { color: var(--muted); font-size: 8px; font-weight: 600; letter-spacing: .12em; text-align: right; }
+.save-slot-state.active { color: var(--gold-bright); }
+.save-slot-card p, .challenge-card p { margin: 11px 0 0; color: var(--muted); font-size: 10px; line-height: 1.6; }
+.save-slot-meta { display: grid; gap: 5px; margin-top: 10px; color: #c4c9bf; font-size: 9px; }
+.save-slot-actions { display: grid; gap: 7px; margin-top: auto; padding-top: 14px; }
+.save-slot-actions .menu-button, .challenge-card .menu-button { justify-content: center; }
+.save-slot-actions .menu-button:disabled, .challenge-card .menu-button:disabled { opacity: .48; cursor: not-allowed; transform: none; }
+.save-transfer { width: min(900px, 100%); margin-top: 16px; padding: 18px; border: 1px solid var(--line); background: rgba(23,31,32,.82); }
+.save-transfer h3 { margin: 0 0 5px; font: 600 17px var(--font-display); }
+.save-transfer p { margin: 0; color: var(--muted); font-size: 10px; line-height: 1.6; }
+.save-transfer-actions { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+.save-transfer-actions .menu-button { min-height: 40px; justify-content: center; }
+.save-transfer-actions label { display: grid; gap: 5px; color: #b7c1b8; font-size: 9px; }
+.save-transfer-actions select { min-height: 40px; padding: 0 28px 0 10px; border: 1px solid var(--line); background: #172020; color: var(--ink); }
+.save-transfer .save-message { min-height: 16px; margin-top: 10px; color: var(--teal); }
+.save-transfer .save-message.error { color: #e0a57b; }
+.challenge-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.challenge-card { min-height: 230px; }
+.challenge-type { margin-bottom: 12px; color: var(--gold); font-size: 8px; font-weight: 600; letter-spacing: .15em; }
+.challenge-card .challenge-record { display: grid; gap: 4px; margin: 12px 0; color: #c3cabe; font-size: 9px; }
+.challenge-hud { display: grid; gap: 4px; margin: 10px 0; padding: 10px; border: 1px solid rgba(237,185,95,.35); background: rgba(160,115,49,.09); color: #c6c9bf; font-size: 9px; line-height: 1.5; }
+.challenge-hud b { color: var(--gold-bright); font-size: 8px; letter-spacing: .14em; }
+.challenge-hud strong { color: #fff0cf; }
+.challenge-result-overlay { z-index: 6; }
+.challenge-result-panel { border-color: rgba(145,200,186,.38); }
+.challenge-result-stats { margin: 0 0 16px; padding: 12px; border: 1px solid var(--line); color: var(--gold-bright); font: 600 16px var(--font-display); }
 .back-button { align-self: flex-start; margin-top: 28px; }
 .back-button span { margin-right: 9px; color: var(--gold); }
 
@@ -330,6 +360,7 @@ kbd { display: inline-grid; min-width: 15px; height: 15px; margin: 0 2px; place-
   .menu-layout { min-height: 570px; grid-template-columns: 1fr .8fr; gap: 5px; }
   .hero-visual { height: 430px; transform: scale(.9); transform-origin: center; }
   .game-layout { grid-template-columns: minmax(0, 1fr) 220px; gap: 11px; }
+  .save-slot-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .control-panel { padding: 15px 12px; }
 }
 
@@ -349,9 +380,12 @@ kbd { display: inline-grid; min-width: 15px; height: 15px; margin: 0 2px; place-
   .content-screen { min-height: calc(100vh - 95px); padding: 40px 0; }
   .screen-heading h2 { font-size: 38px; }
   .level-grid { grid-template-columns: 1fr; }
+  .save-slot-grid, .challenge-grid { grid-template-columns: 1fr; }
   .level-card { min-height: 310px; }
   .campaign-tools { align-items: stretch; flex-direction: column; gap: 8px; }
   .campaign-tool-actions { align-items: flex-start; flex-wrap: wrap; }
+  .save-transfer-actions { align-items: stretch; flex-direction: column; }
+  .save-transfer-actions > * { width: 100%; }
   .record-reset { align-self: flex-start; }
   .instruction-grid { grid-template-columns: 1fr; }
   .info-card { min-height: 150px; }

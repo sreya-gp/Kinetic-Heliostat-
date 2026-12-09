@@ -6,14 +6,20 @@
   const storageKey = "kineticHeliostatProgress";
   const recordsKey = "kineticHeliostatRecords";
   const campaignStatsKey = "kineticHeliostatCampaignStats";
+  const saveSlotsKey = "kineticHeliostatSaveSlots";
+  const challengeStatsKey = "kineticHeliostatChallengeStats";
   const settingsKey = "kineticHeliostatSettings";
   const medalRanks = { BRONZE: 1, SILVER: 2, GOLD: 3 };
+  const slotIds = ["slot1", "slot2", "slot3"];
+  const challenges = window.KineticChallenges;
+  const exportFormat = "kinetic-heliostat-campaign";
   const canvas = document.querySelector("#game-canvas");
   const context = canvas.getContext("2d");
   const screens = Array.from(document.querySelectorAll(".screen"));
   const levelGrid = document.querySelector("#level-grid");
   const resetRecordsButton = document.querySelector("#reset-records");
   const overlay = document.querySelector("#victory-overlay");
+  const challengeResultOverlay = document.querySelector("#challenge-result-overlay");
   const pauseOverlay = document.querySelector("#pause-overlay");
   const tutorialOverlay = document.querySelector("#tutorial-overlay");
   const appShell = document.querySelector(".app-shell");
@@ -53,6 +59,129 @@
     complete: { frequency: 523, endFrequency: 784, duration: 0.42, type: "sine" }
   };
 
+  function isMedalRating(rating) {
+    return Object.prototype.hasOwnProperty.call(medalRanks, rating);
+  }
+
+  function blankCampaignData() {
+    return {
+      progress: { level2Unlocked: false, completed: [] },
+      records: {},
+      campaignStats: { totalPlayTimeSeconds: 0, completedLevelIds: [], medalsByLevel: {} }
+    };
+  }
+
+  function normalizeCampaignData(source) {
+    const data = source && typeof source === "object" ? source : {};
+    const validLevelIds = new Set(levels.map((level) => level.id));
+    const progress = data.progress && typeof data.progress === "object" ? data.progress : {};
+    const campaign = data.campaignStats && typeof data.campaignStats === "object"
+      ? data.campaignStats
+      : {};
+    const completed = new Set();
+    [progress.completed, campaign.completedLevelIds].forEach((list) => {
+      if (!Array.isArray(list)) return;
+      list.forEach((id) => {
+        if (validLevelIds.has(id)) completed.add(id);
+      });
+    });
+
+    const records = {};
+    if (data.records && typeof data.records === "object" && !Array.isArray(data.records)) {
+      Object.entries(data.records).forEach(([id, record]) => {
+        const levelId = Number(id);
+        if (!validLevelIds.has(levelId) || !record ||
+          !Number.isFinite(record.bestTimeSeconds) || record.bestTimeSeconds < 0 ||
+          !Number.isInteger(record.bestMoves) || record.bestMoves < 0 ||
+          !isMedalRating(record.bestRating)) return;
+        records[levelId] = {
+          bestTimeSeconds: record.bestTimeSeconds,
+          bestMoves: record.bestMoves,
+          bestRating: record.bestRating
+        };
+        completed.add(levelId);
+      });
+    }
+
+    const medalsByLevel = {};
+    if (campaign.medalsByLevel && typeof campaign.medalsByLevel === "object" &&
+      !Array.isArray(campaign.medalsByLevel)) {
+      Object.entries(campaign.medalsByLevel).forEach(([id, rating]) => {
+        const levelId = Number(id);
+        if (validLevelIds.has(levelId) && isMedalRating(rating)) {
+          medalsByLevel[levelId] = rating;
+          completed.add(levelId);
+        }
+      });
+    }
+    Object.entries(records).forEach(([id, record]) => {
+      const current = medalsByLevel[id];
+      if (!current || medalRanks[record.bestRating] > medalRanks[current]) {
+        medalsByLevel[id] = record.bestRating;
+      }
+    });
+    const completedIds = Array.from(completed);
+    const totalPlayTimeSeconds = Number.isFinite(campaign.totalPlayTimeSeconds)
+      ? Math.max(0, Math.min(100000000, campaign.totalPlayTimeSeconds))
+      : 0;
+    return {
+      progress: {
+        level2Unlocked: progress.level2Unlocked === true || completed.has(1),
+        completed: completedIds
+      },
+      records,
+      campaignStats: { totalPlayTimeSeconds, completedLevelIds: completedIds, medalsByLevel }
+    };
+  }
+
+  function readStoredJson(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch (error) {
+      console.warn(`Could not read saved data from ${key}.`, error);
+      return fallback;
+    }
+  }
+
+  function loadSaveSlotState() {
+    const stored = readStoredJson(saveSlotsKey, null);
+    const slots = { slot1: null, slot2: null, slot3: null };
+    let activeSlotId = "slot1";
+    const hasSlotContainer = stored && stored.version === 1 &&
+      stored.slots && typeof stored.slots === "object" && !Array.isArray(stored.slots);
+
+    if (hasSlotContainer) {
+      slotIds.forEach((id) => {
+        const savedSlot = stored.slots[id];
+        if (savedSlot && typeof savedSlot === "object") {
+          slots[id] = {
+            ...normalizeCampaignData(savedSlot),
+            updatedAt: Number.isFinite(savedSlot.updatedAt) ? savedSlot.updatedAt : 0
+          };
+        }
+      });
+      if (slotIds.includes(stored.activeSlotId) && slots[stored.activeSlotId]) {
+        activeSlotId = stored.activeSlotId;
+      } else {
+        activeSlotId = slotIds.find((id) => slots[id]) || "slot1";
+      }
+    } else {
+      slots.slot1 = normalizeCampaignData({
+        progress: readStoredJson(storageKey, {}),
+        records: readStoredJson(recordsKey, {}),
+        campaignStats: readStoredJson(campaignStatsKey, {})
+      });
+      slots.slot1.updatedAt = slots.slot1.progress.completed.length ||
+        Object.keys(slots.slot1.records).length ? Date.now() : 0;
+    }
+
+    if (!slots[activeSlotId]) slots[activeSlotId] = blankCampaignData();
+    return { version: 1, activeSlotId, slots, campaign: slots[activeSlotId] };
+  }
+
+  const initialSlotState = loadSaveSlotState();
+
   let state = null;
   let isPaused = false;
   let debugMode = false;
@@ -60,10 +189,15 @@
   const pressedKeys = new Set();
   let animationFrame = 0;
   let lastFrameTime = 0;
-  let progress = loadProgress();
-  let records = loadRecords();
+  let saveSlots = initialSlotState.slots;
+  let activeSlotId = initialSlotState.activeSlotId;
+  let saveSlotsSaveFailed = false;
+  let progress = initialSlotState.campaign.progress;
+  let records = initialSlotState.campaign.records;
   let campaignStatsSaveFailed = false;
-  let campaignStats = loadCampaignStats();
+  let campaignStats = initialSlotState.campaign.campaignStats;
+  let challengeStats = loadChallengeStats();
+  let activeChallenge = null;
   let settings = loadSettings();
   let audioContext = null;
   let masterGain = null;
@@ -73,112 +207,103 @@
   let tutorialPreviousFocus = null;
   let sliderActionStart = null;
 
-  function loadProgress() {
+  function persistSaveSlotStore() {
     try {
-      const saved = JSON.parse(localStorage.getItem(storageKey) || "{}");
-      return { level2Unlocked: saved.level2Unlocked === true, completed: Array.isArray(saved.completed) ? saved.completed.filter(Number.isInteger) : [] };
+      localStorage.setItem(saveSlotsKey, JSON.stringify({
+        version: 1,
+        activeSlotId,
+        slots: saveSlots
+      }));
+      saveSlotsSaveFailed = false;
+      return true;
     } catch (error) {
-      console.warn("Could not read saved game progress.", error);
-      return { level2Unlocked: false, completed: [] };
+      console.warn("Could not save campaign slots.", error);
+      saveSlotsSaveFailed = true;
+      return false;
+    }
+  }
+
+  function persistActiveSlotSnapshot() {
+    if (!slotIds.includes(activeSlotId)) return false;
+    const snapshot = normalizeCampaignData({ progress, records, campaignStats });
+    snapshot.updatedAt = Date.now();
+    saveSlots[activeSlotId] = snapshot;
+    return persistSaveSlotStore();
+  }
+
+  function writeCampaignMirrors() {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(progress));
+      localStorage.setItem(recordsKey, JSON.stringify(records));
+      localStorage.setItem(campaignStatsKey, JSON.stringify(campaignStats));
+      return true;
+    } catch (error) {
+      console.warn("Could not update active campaign compatibility data.", error);
+      return false;
     }
   }
 
   function saveProgress() {
+    const saved = persistActiveSlotSnapshot();
     try {
       localStorage.setItem(storageKey, JSON.stringify(progress));
     } catch (error) {
       console.warn("Could not save game progress.", error);
     }
-  }
-
-  function loadRecords() {
-    try {
-      const saved = JSON.parse(localStorage.getItem(recordsKey) || "{}");
-      const validRatings = ["BRONZE", "SILVER", "GOLD"];
-      const result = {};
-      Object.entries(saved).forEach(([id, record]) => {
-        const levelId = Number(id);
-        const levelExists = levels.some((level) => level.id === levelId);
-        if (!levelExists || !record ||
-          !Number.isFinite(record.bestTimeSeconds) || record.bestTimeSeconds < 0 ||
-          !Number.isInteger(record.bestMoves) || record.bestMoves < 0 ||
-          !validRatings.includes(record.bestRating)) return;
-        result[levelId] = {
-          bestTimeSeconds: record.bestTimeSeconds,
-          bestMoves: record.bestMoves,
-          bestRating: record.bestRating
-        };
-      });
-      return result;
-    } catch (error) {
-      console.warn("Could not read saved level records.", error);
-      return {};
-    }
+    return saved;
   }
 
   function saveRecords() {
+    const saved = persistActiveSlotSnapshot();
     try {
       localStorage.setItem(recordsKey, JSON.stringify(records));
-      return true;
     } catch (error) {
       console.warn("Could not save level records.", error);
-      return false;
     }
+    return saved;
   }
 
-  function loadCampaignStats() {
-    let saved = {};
+  function loadChallengeStats() {
+    const saved = readStoredJson(challengeStatsKey, {});
+    const result = {};
+    challenges.forEach((challenge) => {
+      const record = saved && saved[challenge.id];
+      result[challenge.id] = {
+        attempts: record && Number.isInteger(record.attempts) && record.attempts >= 0 ? record.attempts : 0,
+        completions: record && Number.isInteger(record.completions) && record.completions >= 0
+          ? record.completions
+          : 0,
+        failures: record && Number.isInteger(record.failures) && record.failures >= 0 ? record.failures : 0,
+        bestTimeSeconds: record && Number.isFinite(record.bestTimeSeconds) && record.bestTimeSeconds >= 0
+          ? record.bestTimeSeconds
+          : null,
+        bestMoves: record && Number.isInteger(record.bestMoves) && record.bestMoves >= 0
+          ? record.bestMoves
+          : null
+      };
+    });
+    return result;
+  }
+
+  function saveChallengeStats() {
     try {
-      saved = JSON.parse(localStorage.getItem(campaignStatsKey) || "{}");
+      localStorage.setItem(challengeStatsKey, JSON.stringify(challengeStats));
+      return true;
     } catch (error) {
-      console.warn("Could not read saved campaign statistics.", error);
+      console.warn("Could not save challenge results.", error);
+      return false;
     }
-    if (!saved || typeof saved !== "object" || Array.isArray(saved)) saved = {};
-
-    const validLevelIds = new Set(levels.map((level) => level.id));
-    const completedLevelIds = new Set();
-    const savedCompletions = Array.isArray(saved.completedLevelIds) ? saved.completedLevelIds : [];
-    savedCompletions.concat(progress.completed).forEach((id) => {
-      if (validLevelIds.has(id)) completedLevelIds.add(id);
-    });
-
-    const medalsByLevel = {};
-    if (saved.medalsByLevel && typeof saved.medalsByLevel === "object" &&
-      !Array.isArray(saved.medalsByLevel)) {
-      Object.entries(saved.medalsByLevel).forEach(([id, rating]) => {
-        const levelId = Number(id);
-        if (validLevelIds.has(levelId) && completedLevelIds.has(levelId) && medalRanks[rating]) {
-          medalsByLevel[levelId] = rating;
-        }
-      });
-    }
-    Object.entries(records).forEach(([id, record]) => {
-      const levelId = Number(id);
-      if (completedLevelIds.has(levelId) &&
-        medalRanks[record.bestRating] > (medalRanks[medalsByLevel[levelId]] || 0)) {
-        medalsByLevel[levelId] = record.bestRating;
-      }
-    });
-
-    return {
-      totalPlayTimeSeconds: Number.isFinite(saved.totalPlayTimeSeconds) && saved.totalPlayTimeSeconds >= 0
-        ? saved.totalPlayTimeSeconds
-        : 0,
-      completedLevelIds: Array.from(completedLevelIds),
-      medalsByLevel
-    };
   }
 
   function saveCampaignStats() {
+    const saved = persistActiveSlotSnapshot();
     try {
       localStorage.setItem(campaignStatsKey, JSON.stringify(campaignStats));
-      campaignStatsSaveFailed = false;
-      return true;
     } catch (error) {
       console.warn("Could not save campaign statistics.", error);
-      campaignStatsSaveFailed = true;
-      return false;
     }
+    campaignStatsSaveFailed = !saved;
+    return saved;
   }
 
   function getCampaignSummary() {
@@ -222,7 +347,7 @@
   }
 
   function persistCampaignPlayTime() {
-    if (!state) return true;
+    if (!state || activeChallenge) return true;
     const savedSeconds = state.campaignTimeSavedSeconds || 0;
     const elapsedSinceSave = Math.max(0, state.elapsedSeconds - savedSeconds);
     if (elapsedSinceSave < 0.001) return true;
@@ -344,6 +469,7 @@
     if (!saveRecords()) {
       if (previous) records[levelId] = previous;
       else delete records[levelId];
+      saveRecords();
       return { newBestTime: false, newBestRating: false, saved: false };
     }
     return { newBestTime, newBestRating, saved: true };
@@ -489,6 +615,7 @@
     clearActiveInput();
     lastFrameTime = 0;
     overlay.hidden = true;
+    challengeResultOverlay.hidden = true;
     pauseOverlay.hidden = true;
     isPaused = false;
     document.querySelector("#pause-button").setAttribute("aria-label", "Pause game");
@@ -497,6 +624,8 @@
       screen.classList.toggle("is-active", screen === target);
     });
     if (name === "levels") renderLevelCards();
+    if (name === "saves") renderSaveSlots();
+    if (name === "challenge") renderChallengeCards();
     if (name === "game" && state) startRendering();
   }
 
@@ -552,18 +681,462 @@
     renderLevelCards();
   }
 
+  function setSaveMessage(message, isError = false) {
+    const status = document.querySelector("#save-message");
+    status.textContent = message;
+    status.classList.toggle("error", isError);
+  }
+
+  function runtimeCampaignSnapshot() {
+    return normalizeCampaignData({ progress, records, campaignStats });
+  }
+
+  function stopGameplayForSlotChange() {
+    cancelAnimationFrame(animationFrame);
+    animationFrame = 0;
+    clearActiveInput();
+    state = null;
+    activeChallenge = null;
+    isPaused = false;
+    overlay.hidden = true;
+    challengeResultOverlay.hidden = true;
+    pauseOverlay.hidden = true;
+  }
+
+  function applyCampaignData(data) {
+    const normalized = normalizeCampaignData(data);
+    progress = normalized.progress;
+    records = normalized.records;
+    campaignStats = normalized.campaignStats;
+  }
+
+  function loadSaveSlot(slotId) {
+    if (!saveSlots[slotId] || slotId === activeSlotId) return;
+    if (!window.confirm(`Load Save Slot ${slotIds.indexOf(slotId) + 1}? Your current active slot will be saved first.`)) return;
+    if (!persistActiveSlotSnapshot()) {
+      setSaveMessage("The active save could not be stored. No slot was switched.", true);
+      return;
+    }
+
+    const previousSlotId = activeSlotId;
+    const previousData = runtimeCampaignSnapshot();
+    stopGameplayForSlotChange();
+    activeSlotId = slotId;
+    applyCampaignData(saveSlots[slotId]);
+    if (!persistSaveSlotStore()) {
+      activeSlotId = previousSlotId;
+      applyCampaignData(previousData);
+      persistSaveSlotStore();
+      writeCampaignMirrors();
+      setSaveMessage("The slot switch could not be saved. Your previous campaign remains active.", true);
+      return;
+    }
+    writeCampaignMirrors();
+    renderSaveSlots();
+    renderLevelCards();
+    setSaveMessage(`Save Slot ${slotIds.indexOf(slotId) + 1} is now active.`);
+  }
+
+  function createSaveSlot(slotId) {
+    if (saveSlots[slotId]) return;
+    if (!persistActiveSlotSnapshot()) {
+      setSaveMessage("The current campaign could not be saved. No new slot was created.", true);
+      return;
+    }
+    const previousSlotId = activeSlotId;
+    const previousData = runtimeCampaignSnapshot();
+    const previousSlot = saveSlots[slotId];
+    stopGameplayForSlotChange();
+    saveSlots[slotId] = { ...blankCampaignData(), updatedAt: Date.now() };
+    activeSlotId = slotId;
+    applyCampaignData(saveSlots[slotId]);
+    if (!persistSaveSlotStore()) {
+      saveSlots[slotId] = previousSlot;
+      activeSlotId = previousSlotId;
+      applyCampaignData(previousData);
+      persistSaveSlotStore();
+      writeCampaignMirrors();
+      setSaveMessage("The new slot could not be saved.", true);
+      return;
+    }
+    writeCampaignMirrors();
+    renderSaveSlots();
+    renderLevelCards();
+    setSaveMessage(`A fresh campaign is active in Save Slot ${slotIds.indexOf(slotId) + 1}.`);
+  }
+
+  function deleteSaveSlot(slotId) {
+    if (!saveSlots[slotId]) return;
+    const slotNumber = slotIds.indexOf(slotId) + 1;
+    if (!window.confirm(`Delete Save Slot ${slotNumber}? This cannot be undone.`)) return;
+    if (slotId === activeSlotId && !persistActiveSlotSnapshot()) {
+      setSaveMessage("The active save could not be secured before deletion.", true);
+      return;
+    }
+
+    const previousSlots = { ...saveSlots };
+    const previousSlotId = activeSlotId;
+    const previousData = runtimeCampaignSnapshot();
+    saveSlots[slotId] = null;
+    if (slotId === activeSlotId) {
+      let nextSlotId = slotIds.find((id) => saveSlots[id]);
+      if (!nextSlotId) {
+        nextSlotId = slotIds.find((id) => id !== slotId && !saveSlots[id]);
+        saveSlots[nextSlotId] = { ...blankCampaignData(), updatedAt: Date.now() };
+      }
+      activeSlotId = nextSlotId;
+      stopGameplayForSlotChange();
+      applyCampaignData(saveSlots[activeSlotId]);
+    }
+    if (!persistSaveSlotStore()) {
+      saveSlots = previousSlots;
+      activeSlotId = previousSlotId;
+      applyCampaignData(previousData);
+      persistSaveSlotStore();
+      writeCampaignMirrors();
+      setSaveMessage("The save could not be deleted because storage failed.", true);
+      return;
+    }
+    if (slotId === previousSlotId) writeCampaignMirrors();
+    renderSaveSlots();
+    renderLevelCards();
+    setSaveMessage(slotId === previousSlotId
+      ? `Save Slot ${slotNumber} deleted. A fresh campaign is active in Save Slot ${slotIds.indexOf(activeSlotId) + 1}.`
+      : `Save Slot ${slotNumber} deleted.`);
+  }
+
+  function renderSaveSlots() {
+    const saved = persistActiveSlotSnapshot();
+    if (!saved) setSaveMessage("Changes to the active campaign could not be stored.", true);
+    const list = document.querySelector("#save-slot-grid");
+    list.replaceChildren();
+    document.querySelector("#import-slot").value = activeSlotId;
+    slotIds.forEach((slotId, index) => {
+      const snapshot = saveSlots[slotId];
+      const isActive = slotId === activeSlotId;
+      const card = document.createElement("article");
+      card.className = "save-slot-card";
+      const heading = document.createElement("div");
+      heading.className = "save-slot-heading";
+      const title = document.createElement("h3");
+      title.textContent = `Save Slot ${index + 1}`;
+      const badge = document.createElement("span");
+      badge.className = `save-slot-state${isActive ? " active" : ""}`;
+      badge.textContent = isActive ? "ACTIVE SLOT" : snapshot ? "SAVED" : "EMPTY";
+      heading.append(title, badge);
+      card.append(heading);
+
+      const actions = document.createElement("div");
+      actions.className = "save-slot-actions";
+      if (snapshot) {
+        const summary = normalizeCampaignData(snapshot);
+        const completed = summary.progress.completed.length;
+        const medals = Object.keys(summary.campaignStats.medalsByLevel).length;
+        const details = document.createElement("div");
+        details.className = "save-slot-meta";
+        details.textContent =
+          `${completed} / ${levels.length} levels · ${Math.round(completed / levels.length * 100)}% complete`;
+        const time = document.createElement("span");
+        time.textContent = `Active time ${formatCampaignTime(summary.campaignStats.totalPlayTimeSeconds)} · ${medals} medals`;
+        details.append(time);
+        card.append(details);
+        if (snapshot.updatedAt) {
+          const updated = document.createElement("p");
+          updated.textContent = `Saved ${new Date(snapshot.updatedAt).toLocaleString()}`;
+          card.append(updated);
+        }
+
+        const loadButton = document.createElement("button");
+        loadButton.className = "menu-button";
+        loadButton.type = "button";
+        loadButton.textContent = isActive ? "Currently active" : "Load save";
+        loadButton.disabled = isActive;
+        loadButton.addEventListener("click", () => loadSaveSlot(slotId));
+        actions.append(loadButton);
+        const deleteButton = document.createElement("button");
+        deleteButton.className = "text-button";
+        deleteButton.type = "button";
+        deleteButton.textContent = "Delete save";
+        deleteButton.addEventListener("click", () => deleteSaveSlot(slotId));
+        actions.append(deleteButton);
+      } else {
+        const description = document.createElement("p");
+        description.textContent = "No campaign is stored in this slot.";
+        card.append(description);
+        const createButton = document.createElement("button");
+        createButton.className = "menu-button primary-button";
+        createButton.type = "button";
+        createButton.textContent = "Create new campaign";
+        createButton.addEventListener("click", () => createSaveSlot(slotId));
+        actions.append(createButton);
+      }
+      card.append(actions);
+      list.append(card);
+    });
+  }
+
+  function validateCampaignImport(payload) {
+    const invalid = (message) => ({ data: null, error: message });
+    if (!payload || typeof payload !== "object" || Array.isArray(payload) ||
+      payload.format !== exportFormat || payload.version !== 1) {
+      return invalid("This is not a supported Kinetic Heliostat save file.");
+    }
+    const data = payload.campaign;
+    if (!data || typeof data !== "object" || Array.isArray(data) ||
+      !data.progress || typeof data.progress !== "object" ||
+      typeof data.progress.level2Unlocked !== "boolean" ||
+      !Array.isArray(data.progress.completed) ||
+      !data.records || typeof data.records !== "object" || Array.isArray(data.records) ||
+      !data.campaignStats || typeof data.campaignStats !== "object" ||
+      !Number.isFinite(data.campaignStats.totalPlayTimeSeconds) ||
+      data.campaignStats.totalPlayTimeSeconds < 0 ||
+      data.campaignStats.totalPlayTimeSeconds > 100000000 ||
+      !Array.isArray(data.campaignStats.completedLevelIds) ||
+      !data.campaignStats.medalsByLevel ||
+      typeof data.campaignStats.medalsByLevel !== "object" ||
+      Array.isArray(data.campaignStats.medalsByLevel)) {
+      return invalid("The save is missing required campaign fields or contains invalid values.");
+    }
+
+    const validIds = new Set(levels.map((level) => level.id));
+    const validIdList = (ids) =>
+      ids.length <= levels.length && ids.every((id) => Number.isInteger(id) && validIds.has(id));
+    if (!validIdList(data.progress.completed) ||
+      !validIdList(data.campaignStats.completedLevelIds)) {
+      return invalid("The save contains an unknown or invalid level ID.");
+    }
+    for (const [id, record] of Object.entries(data.records)) {
+      if (!validIds.has(Number(id)) || !record ||
+        !Number.isFinite(record.bestTimeSeconds) || record.bestTimeSeconds < 0 ||
+        record.bestTimeSeconds > 10000000 ||
+        !Number.isInteger(record.bestMoves) || record.bestMoves < 0 || record.bestMoves > 1000000 ||
+        !isMedalRating(record.bestRating)) {
+        return invalid("The save contains an invalid level record.");
+      }
+    }
+    for (const [id, rating] of Object.entries(data.campaignStats.medalsByLevel)) {
+      if (!validIds.has(Number(id)) || !isMedalRating(rating)) {
+        return invalid("The save contains invalid campaign medal data.");
+      }
+    }
+    return { data: normalizeCampaignData(data), error: "" };
+  }
+
+  function exportActiveSave() {
+    if (!persistActiveSlotSnapshot()) {
+      setSaveMessage("Could not save the active slot before export.", true);
+      return;
+    }
+    try {
+      const payload = {
+        format: exportFormat,
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        campaign: runtimeCampaignSnapshot()
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `kinetic-heliostat-${activeSlotId}.json`;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setSaveMessage(`Exported Save Slot ${slotIds.indexOf(activeSlotId) + 1}.`);
+    } catch (error) {
+      console.warn("Could not export campaign save.", error);
+      setSaveMessage("The campaign save could not be exported.", true);
+    }
+  }
+
+  function importCampaignFile(event) {
+    const input = event.currentTarget;
+    const file = input.files && input.files[0];
+    if (!file) return;
+    if (file.size > 1048576) {
+      setSaveMessage("The selected file is too large to import (maximum 1 MB).", true);
+      input.value = "";
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => {
+      setSaveMessage("The selected file could not be read.", true);
+      input.value = "";
+    };
+    reader.onload = () => {
+      try {
+        const validation = validateCampaignImport(JSON.parse(String(reader.result || "")));
+        if (!validation.data) {
+          setSaveMessage(validation.error, true);
+          input.value = "";
+          return;
+        }
+        const targetId = document.querySelector("#import-slot").value;
+        if (!slotIds.includes(targetId)) {
+          setSaveMessage("Choose a valid destination slot.", true);
+          input.value = "";
+          return;
+        }
+        if (!persistActiveSlotSnapshot()) {
+          setSaveMessage("The active save could not be secured before import.", true);
+          input.value = "";
+          return;
+        }
+        if (saveSlots[targetId] &&
+          !window.confirm(`Replace Save Slot ${slotIds.indexOf(targetId) + 1} with this imported campaign?`)) {
+          setSaveMessage("Import cancelled; no slot was changed.");
+          input.value = "";
+          return;
+        }
+
+        const previousSlots = { ...saveSlots };
+        const previousSlotId = activeSlotId;
+        const previousData = runtimeCampaignSnapshot();
+        saveSlots[targetId] = { ...validation.data, updatedAt: Date.now() };
+        if (targetId === activeSlotId) {
+          stopGameplayForSlotChange();
+          applyCampaignData(saveSlots[targetId]);
+        }
+        if (!persistSaveSlotStore()) {
+          saveSlots = previousSlots;
+          activeSlotId = previousSlotId;
+          applyCampaignData(previousData);
+          persistSaveSlotStore();
+          writeCampaignMirrors();
+          setSaveMessage("The import could not be saved. Existing campaign data was restored.", true);
+          input.value = "";
+          return;
+        }
+        if (targetId === activeSlotId) writeCampaignMirrors();
+        renderSaveSlots();
+        renderLevelCards();
+        setSaveMessage(`Imported campaign into Save Slot ${slotIds.indexOf(targetId) + 1}.`);
+      } catch (error) {
+        console.warn("Could not import campaign save.", error);
+        setSaveMessage("The selected file is not valid JSON or is corrupted.", true);
+      }
+      input.value = "";
+    };
+    reader.readAsText(file);
+  }
+
+  function renderChallengeCards() {
+    const grid = document.querySelector("#challenge-grid");
+    const note = document.querySelector("#challenge-lock-note");
+    const unlocked = getCampaignSummary().completedAll;
+    note.textContent = unlocked
+      ? "Campaign complete. Challenge results are stored separately from your campaign saves."
+      : `Complete all ${levels.length} campaign levels in the active save slot to unlock these trials.`;
+    grid.replaceChildren();
+    challenges.forEach((challenge) => {
+      const record = challengeStats[challenge.id];
+      const card = document.createElement("article");
+      card.className = "challenge-card";
+      const type = document.createElement("span");
+      type.className = "challenge-type";
+      type.textContent = challenge.type === "time" ? "TIME TRIAL" : "LIMITED-MOVE TRIAL";
+      const title = document.createElement("h3");
+      title.textContent = challenge.title;
+      const description = document.createElement("p");
+      description.textContent = challenge.description;
+      const recordLine = document.createElement("div");
+      recordLine.className = "challenge-record";
+      const best = challenge.type === "time"
+        ? record.bestTimeSeconds === null
+          ? "Best time: —"
+          : `Best time: ${formatElapsedTime(record.bestTimeSeconds)}`
+        : record.bestMoves === null
+          ? "Fewest moves: —"
+          : `Fewest moves: ${record.bestMoves}`;
+      recordLine.textContent =
+        `${best} · ${record.completions} ${record.completions === 1 ? "completion" : "completions"} · ${record.attempts} attempts`;
+      const launch = document.createElement("button");
+      launch.className = "menu-button primary-button";
+      launch.type = "button";
+      launch.disabled = !unlocked;
+      launch.textContent = unlocked ? "Start challenge" : "Complete campaign to unlock";
+      launch.addEventListener("click", () => startChallenge(challenge.id));
+      card.append(type, title, description, recordLine, launch);
+      grid.append(card);
+    });
+  }
+
+  function updateChallengeHud() {
+    if (!activeChallenge || !state) return;
+    const copy = activeChallenge.type === "time"
+      ? `Elapsed ${formatElapsedTime(state.elapsedSeconds)} · ${state.moves} ${state.moves === 1 ? "move" : "moves"}`
+      : `${state.moves} / ${activeChallenge.moveLimit} moves · ${formatElapsedTime(state.elapsedSeconds)} elapsed`;
+    document.querySelector("#challenge-hud-copy").textContent = copy;
+    document.querySelector("#challenge-hud-limit").textContent = activeChallenge.type === "time"
+      ? `${Math.max(0, activeChallenge.timeLimitSeconds - state.elapsedSeconds).toFixed(1)} s remaining`
+      : `${activeChallenge.moveLimit - state.moves} ${activeChallenge.moveLimit - state.moves === 1 ? "move" : "moves"} remaining`;
+  }
+
+  function finishChallenge(success, reason) {
+    if (!state || !activeChallenge || state.solved) return;
+    state.solved = true;
+    state.objectiveStatus = success ? "CHALLENGE COMPLETE" : "CHALLENGE FAILED";
+    renderObjectiveStatus();
+    const record = challengeStats[activeChallenge.id];
+    let statsSaved = true;
+    if (success) {
+      record.completions += 1;
+      record.bestTimeSeconds = record.bestTimeSeconds === null
+        ? state.elapsedSeconds
+        : Math.min(record.bestTimeSeconds, state.elapsedSeconds);
+      record.bestMoves = record.bestMoves === null
+        ? state.moves
+        : Math.min(record.bestMoves, state.moves);
+      playSound("complete");
+    } else {
+      record.failures += 1;
+    }
+    statsSaved = saveChallengeStats();
+    document.querySelector("#challenge-result-kicker").textContent =
+      success ? "TRIAL COMPLETE" : "TRIAL ENDED";
+    document.querySelector("#challenge-result-title").innerHTML = success
+      ? `${activeChallenge.title} <span>complete.</span>`
+      : `${activeChallenge.title} <span>failed.</span>`;
+    document.querySelector("#challenge-result-copy").textContent =
+      `${reason}${statsSaved ? "" : " This result could not be saved to browser storage."}`;
+    document.querySelector("#challenge-result-stats").textContent =
+      `${formatElapsedTime(state.elapsedSeconds)} · ${state.moves} ${state.moves === 1 ? "move" : "moves"}`;
+    document.querySelector("#challenge-retry").textContent = "Retry challenge";
+    document.querySelector("#challenge-retry").onclick = () => startChallenge(activeChallenge.id);
+    cancelAnimationFrame(animationFrame);
+    animationFrame = 0;
+    challengeResultOverlay.hidden = false;
+    renderChallengeCards();
+  }
+
+  function startChallenge(challengeId) {
+    const challenge = challenges.find((item) => item.id === challengeId);
+    if (!challenge || !getCampaignSummary().completedAll) return;
+    startLevel(challenge.levelId, false, challenge.id);
+  }
+
+  function restartCurrentRun() {
+    if (!state) return;
+    if (activeChallenge) startChallenge(activeChallenge.id);
+    else startLevel(state.level.id);
+  }
+
   function isLevelUnlocked(level) {
     return level.id === 1 ||
       progress.completed.includes(level.id - 1) ||
       (level.id === 2 && progress.level2Unlocked);
   }
 
-  function startLevel(id, offerTutorial = false) {
+  function startLevel(id, offerTutorial = false, challengeId = null) {
     const level = levels.find((item) => item.id === id);
-    if (!level || !isLevelUnlocked(level)) return;
+    const challenge = challengeId ? challenges.find((item) => item.id === challengeId) : null;
+    if (!level || (challengeId && (!challenge || !getCampaignSummary().completedAll)) ||
+      (!challengeId && !isLevelUnlocked(level))) return;
     if (settings.soundEnabled) getAudioContext();
     persistCampaignPlayTime();
     clearActiveInput();
+    activeChallenge = challenge;
     state = {
       level,
       mirrors: level.mirrors.map((mirror) => ({
@@ -600,6 +1173,10 @@
       campaignTimeLastAttemptSeconds: 0,
       moves: 0
     };
+    if (activeChallenge) {
+      challengeStats[activeChallenge.id].attempts += 1;
+      saveChallengeStats();
+    }
     sliderActionStart = null;
     isPaused = false;
     debugMode = false;
@@ -607,6 +1184,10 @@
     debugToggle.setAttribute("aria-pressed", "false");
     lastFrameTime = 0;
     pauseOverlay.hidden = true;
+    challengeResultOverlay.hidden = true;
+    document.querySelector("#challenge-hud").hidden = !activeChallenge;
+    document.querySelector("#challenge-hud-title").textContent =
+      activeChallenge ? activeChallenge.title.toUpperCase() : "CHALLENGE";
     document.querySelector("#performance-result").hidden = true;
     document.querySelector("#campaign-summary").hidden = true;
     document.querySelector("#campaign-results-view").hidden = false;
@@ -623,6 +1204,9 @@
     document.querySelector("#hud-level").textContent = `LEVEL ${String(level.id).padStart(2, "0")}`;
     document.querySelector("#hud-name").textContent = level.title.toUpperCase();
     document.querySelector("#objective-copy").textContent = level.objective;
+    if (activeChallenge) {
+      document.querySelector("#objective-copy").textContent = activeChallenge.description;
+    }
     renderObjectiveStatus();
     document.querySelector("#player-hint").hidden = true;
     document.querySelector("#player-hint-copy").textContent = "";
@@ -649,6 +1233,7 @@
     document.querySelector(".range-labels").innerHTML =
       `<span>${minimumDegrees}°</span><span>0°</span><span>+${maximumDegrees}°</span>`;
     updateWindHud(state.wind);
+    updateChallengeHud();
     document.querySelector("#crank-output").textContent = "0%";
     document.querySelector("#angular-velocity").textContent = "0.0°/s";
     document.querySelector("#target-progress").innerHTML = level.receivers
@@ -696,7 +1281,14 @@
   }
 
   function recordMove() {
-    if (state && !state.solved) state.moves += 1;
+    if (!state || state.solved) return;
+    state.moves += 1;
+    if (activeChallenge) {
+      updateChallengeHud();
+      if (activeChallenge.moveLimit !== null && state.moves > activeChallenge.moveLimit) {
+        finishChallenge(false, `The ${activeChallenge.moveLimit}-move limit was exceeded.`);
+      }
+    }
   }
 
   function beginSliderAction(source) {
@@ -972,6 +1564,10 @@
 
   function completeLevel() {
     if (!state || state.solved) return;
+    if (activeChallenge) {
+      finishChallenge(true, "Both receivers are illuminated.");
+      return;
+    }
     state.solved = true;
     persistCampaignPlayTime();
     playSound("complete");
@@ -1773,7 +2369,14 @@
     const controlDeltaSeconds = Math.min(elapsedSeconds, .05);
     lastFrameTime = time;
     state.elapsedSeconds += elapsedSeconds;
-    if (state.elapsedSeconds - state.campaignTimeLastAttemptSeconds >= 5) {
+    if (activeChallenge) {
+      updateChallengeHud();
+      if (activeChallenge.timeLimitSeconds !== null &&
+        state.elapsedSeconds >= activeChallenge.timeLimitSeconds) {
+        finishChallenge(false, `The ${activeChallenge.timeLimitSeconds}-second time limit expired.`);
+        return false;
+      }
+    } else if (state.elapsedSeconds - state.campaignTimeLastAttemptSeconds >= 5) {
       state.campaignTimeLastAttemptSeconds = state.elapsedSeconds;
       persistCampaignPlayTime();
     }
@@ -1897,7 +2500,8 @@
     const movingCollector = state.level.receivers.some((receiver) => receiver.movement && receiver.movement.speed > 0);
     const hintGoalReached = areObjectiveTargetsReached();
     const timedObjectiveActive = Boolean(state.level.requiredIllumination) && !state.solved;
-    return settings.motion || timedObjectiveActive || activeRotation || pressedKeys.size > 0 ||
+    return settings.motion || timedObjectiveActive || Boolean(activeChallenge && !state.solved) ||
+      activeRotation || pressedKeys.size > 0 ||
       Boolean(activePointer && activePointer.type === "crank") ||
       state.cranks.some((crank) => crank.activity > .01 || Math.abs(crank.angularVelocity) > .01) ||
       state.mirrors.some((mirror) => Math.abs(mirror.angularVelocity) > .002) ||
@@ -1905,8 +2509,13 @@
   }
 
   function renderLoop(time) {
-    if (!state || isPaused || document.querySelector("#game-screen").hidden || !overlay.hidden) return;
+    if (!state || isPaused || document.querySelector("#game-screen").hidden ||
+      !overlay.hidden || !challengeResultOverlay.hidden) return;
     const activeRotation = updateGame(time);
+    if (!overlay.hidden || !challengeResultOverlay.hidden) {
+      animationFrame = 0;
+      return;
+    }
     drawScene(time);
     if (needsAnimation(activeRotation)) animationFrame = requestAnimationFrame(renderLoop);
     else animationFrame = 0;
@@ -2122,6 +2731,14 @@
   });
   document.querySelector('[data-action="play"]').addEventListener("click", () => startLevel(1, true));
   document.querySelector('[data-action="levels"]').addEventListener("click", () => showScreen("levels"));
+  document.querySelector("#export-save").addEventListener("click", exportActiveSave);
+  document.querySelector("#choose-import").addEventListener("click", () => {
+    document.querySelector("#import-file").click();
+  });
+  document.querySelector("#import-file").addEventListener("change", importCampaignFile);
+  document.querySelector("#challenge-retry").addEventListener("click", () => {
+    if (activeChallenge) startChallenge(activeChallenge.id);
+  });
   resetRecordsButton.addEventListener("click", resetPersonalRecords);
   document.querySelector("#campaign-replay").addEventListener("click", () => startLevel(1));
   document.querySelector("#campaign-ending").addEventListener("click", playCampaignEnding);
@@ -2144,10 +2761,10 @@
     renderTutorialStep();
   });
   document.querySelector("#tutorial-skip").addEventListener("click", finishTutorial);
-  document.querySelector("#restart-button").addEventListener("click", () => startLevel(state.level.id));
+  document.querySelector("#restart-button").addEventListener("click", restartCurrentRun);
   document.querySelector("#pause-button").addEventListener("click", togglePause);
   document.querySelector("#resume-button").addEventListener("click", togglePause);
-  document.querySelector("#pause-restart").addEventListener("click", () => startLevel(state.level.id));
+  document.querySelector("#pause-restart").addEventListener("click", restartCurrentRun);
   document.querySelector("#rotate-left").addEventListener("click", () => rotateMirror(-settings.rotationStep));
   document.querySelector("#rotate-right").addEventListener("click", () => rotateMirror(settings.rotationStep));
   debugToggle.addEventListener("click", toggleDebugMode);

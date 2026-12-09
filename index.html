@@ -33,6 +33,8 @@
           <nav class="menu-actions" aria-label="Main menu">
             <button class="menu-button primary-button" data-action="play"><span class="button-icon">▶</span> Play <span class="button-arrow">↗</span></button>
             <button class="menu-button" data-action="levels"><span class="button-icon">◈</span> Level Selection <span class="button-arrow">↗</span></button>
+            <button class="menu-button" data-screen="saves"><span class="button-icon">▣</span> Campaign Saves <span class="button-arrow">↗</span></button>
+            <button class="menu-button" data-screen="challenge"><span class="button-icon">✦</span> Challenge Mode <span class="button-arrow">↗</span></button>
             <button class="menu-button" data-screen="how-to"><span class="button-icon">?</span> How to Play <span class="button-arrow">↗</span></button>
             <button class="menu-button" data-screen="settings"><span class="button-icon">⚙</span> Settings <span class="button-arrow">↗</span></button>
             <button class="menu-button" data-screen="credits"><span class="button-icon">✳</span> Credits <span class="button-arrow">↗</span></button>
@@ -69,6 +71,45 @@
           <button class="text-button record-reset" id="reset-records" type="button">Reset personal records</button>
         </div>
       </div>
+      <button class="text-button back-button" data-screen="menu"><span aria-hidden="true">←</span> Back to main menu</button>
+    </section>
+
+    <section class="screen content-screen" id="saves-screen" aria-labelledby="saves-title" hidden>
+      <div class="screen-heading">
+        <div class="eyebrow"><span class="eyebrow-line"></span> CAMPAIGN ARCHIVE</div>
+        <h2 id="saves-title">Campaign <span>saves</span></h2>
+        <p>Manage three independent campaign slots. Switching saves the current slot before loading another.</p>
+      </div>
+      <div class="save-slot-grid" id="save-slot-grid"></div>
+      <section class="save-transfer" aria-labelledby="save-transfer-title">
+        <div>
+          <h3 id="save-transfer-title">Export or import</h3>
+          <p>JSON files contain campaign progress and personal records. Challenge scores and settings stay on this device.</p>
+        </div>
+        <div class="save-transfer-actions">
+          <button class="menu-button" id="export-save" type="button">Export active save</button>
+          <label for="import-slot">Import destination
+            <select id="import-slot">
+              <option value="slot1">Save Slot 1</option>
+              <option value="slot2">Save Slot 2</option>
+              <option value="slot3">Save Slot 3</option>
+            </select>
+          </label>
+          <button class="menu-button" id="choose-import" type="button">Choose JSON file</button>
+          <input id="import-file" type="file" accept=".json,application/json" hidden>
+        </div>
+        <p class="save-message" id="save-message" role="status" aria-live="polite"></p>
+      </section>
+      <button class="text-button back-button" data-screen="menu"><span aria-hidden="true">←</span> Back to main menu</button>
+    </section>
+
+    <section class="screen content-screen" id="challenge-screen" aria-labelledby="challenge-title" hidden>
+      <div class="screen-heading">
+        <div class="eyebrow"><span class="eyebrow-line"></span> POST-CAMPAIGN TRIALS</div>
+        <h2 id="challenge-title">Challenge <span>mode</span></h2>
+        <p id="challenge-lock-note">Complete the campaign in this save slot to unlock challenge runs.</p>
+      </div>
+      <div class="challenge-grid" id="challenge-grid"></div>
       <button class="text-button back-button" data-screen="menu"><span aria-hidden="true">←</span> Back to main menu</button>
     </section>
 
@@ -220,6 +261,11 @@
             <span class="objective-status" id="objective-status" role="status" aria-live="polite">ALIGN BEAM</span>
           </div>
           <p class="objective-copy" id="objective-copy">Direct the beam to the receiver.</p>
+          <div class="challenge-hud" id="challenge-hud" role="status" aria-live="polite" hidden>
+            <b id="challenge-hud-title">CHALLENGE</b>
+            <span id="challenge-hud-copy"></span>
+            <strong id="challenge-hud-limit"></strong>
+          </div>
           <aside class="player-hint" id="player-hint" role="status" aria-live="polite" hidden>
             <b>TIP</b>
             <span id="player-hint-copy"></span>
@@ -287,6 +333,22 @@
           <button class="text-button" id="ending-campaign-replay" type="button">Replay campaign</button>
         </div>
       </section>
+    </div>
+  </div>
+
+  <div class="victory-overlay challenge-result-overlay" id="challenge-result-overlay" hidden>
+    <div class="victory-panel challenge-result-panel" role="dialog" aria-modal="true" aria-labelledby="challenge-result-title">
+      <div class="victory-sun" aria-hidden="true">✦</div>
+      <div class="eyebrow"><span class="eyebrow-line"></span> <span id="challenge-result-kicker">TRIAL COMPLETE</span></div>
+      <h2 id="challenge-result-title">Challenge <span>complete.</span></h2>
+      <p id="challenge-result-copy"></p>
+      <div class="challenge-result-stats" id="challenge-result-stats"></div>
+      <div class="victory-actions">
+        <button class="menu-button primary-button" id="challenge-retry" type="button">Retry challenge</button>
+        <button class="text-button" data-screen="challenge">Challenge selection</button>
+        <button class="text-button" data-screen="levels">Campaign levels</button>
+        <button class="text-button" data-screen="menu">Main menu</button>
+      </div>
     </div>
   </div>
 

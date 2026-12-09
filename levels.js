@@ -248,4 +248,24 @@
   ];
 
   window.KineticLevels = Object.freeze(levels);
+  window.KineticChallenges = Object.freeze([
+    {
+      id: "solar-sprint",
+      title: "Solar Sprint",
+      type: "time",
+      levelId: 2,
+      timeLimitSeconds: 45,
+      moveLimit: null,
+      description: "Light both receivers in the Dual Light array before the 45-second clock runs out."
+    },
+    {
+      id: "precision-array",
+      title: "Precision Array",
+      type: "moves",
+      levelId: 2,
+      timeLimitSeconds: null,
+      moveLimit: 3,
+      description: "Synchronize both receivers using no more than 3 mirror adjustments."
+    }
+  ]);
 })();
