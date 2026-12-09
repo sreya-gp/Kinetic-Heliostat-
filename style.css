@@ -187,6 +187,13 @@ h1 span { color: var(--gold-bright); }
 .crank-indicator { width: 7px; height: 7px; border: 1px solid #718079; border-radius: 50%; background: #47524d; }
 .crank-status.active .crank-indicator { border-color: var(--gold-bright); background: var(--gold); box-shadow: 0 0 10px rgba(237,185,95,.8); }
 .crank-status.active b { color: var(--gold-bright); }
+.mechanics-readout { margin: -5px 0 11px; padding: 7px 8px; border: 1px solid rgba(204,195,166,.13); background: rgba(12,18,18,.35); }
+.mechanics-row { min-height: 17px; display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #818c85; font-size: 8px; letter-spacing: .08em; }
+.mechanics-row strong { color: #d3c293; font-size: 8px; font-weight: 500; text-align: right; }
+.mechanics-row + .mechanics-row strong { color: #aab9ba; }
+.mechanics-row .wind-state--normal { color: #c9c4a8; }
+.mechanics-row .wind-state--calm, .mechanics-row .wind-state--lull { color: #8bc9c3; }
+.mechanics-row .wind-state--gust { color: #f0a85e; text-shadow: 0 0 7px rgba(240,168,94,.45); animation: gust-pulse 1s ease-in-out infinite alternate; }
 .debug-toggle { width: fit-content; margin: -4px 0 11px; padding: 5px 8px; border: 1px solid rgba(204,195,166,.18); background: rgba(15,22,23,.55); color: #89958e; font-size: 8px; letter-spacing: .1em; cursor: pointer; }
 .debug-toggle[aria-pressed="true"] { border-color: rgba(117,227,225,.55); color: #9af4ef; }
 .debug-toggle kbd { min-width: 20px; height: 14px; margin-left: 6px; font-size: 7px; }
@@ -229,6 +236,7 @@ kbd { display: inline-grid; min-width: 15px; height: 15px; margin: 0 2px; place-
 @keyframes sun-breathe { 0%, 100% { box-shadow: 0 0 40px rgba(237,185,95,.25), 0 0 100px rgba(237,185,95,.1); } 50% { box-shadow: 0 0 55px rgba(237,185,95,.35), 0 0 120px rgba(237,185,95,.15); } }
 @keyframes orbit-turn { to { transform: translate(-50%, -50%) rotate(336deg); } }
 @keyframes mirror-sway { 0%, 100% { transform: rotate(-37deg); } 50% { transform: rotate(-33deg); } }
+@keyframes gust-pulse { from { opacity: .76; } to { opacity: 1; } }
 
 @media (max-width: 820px) {
   .app-shell { width: min(100% - 40px, 700px); }
@@ -270,7 +278,7 @@ kbd { display: inline-grid; min-width: 15px; height: 15px; margin: 0 2px; place-
   .game-level-title b { margin-left: 0; font-size: 7px; }
   .game-layout { grid-template-columns: 1fr; align-content: start; gap: 12px; padding: 13px 0; }
   .control-panel { display: grid; grid-template-columns: 1fr auto; column-gap: 13px; padding: 13px; }
-  .panel-label, .control-panel h2, .control-description, .target-progress, .collector-hud, .mirror-selector, .crank-status, .debug-toggle, .console-divider, .objective-label, .objective-copy, .keyboard-hint { grid-column: 1 / -1; }
+  .panel-label, .control-panel h2, .control-description, .target-progress, .collector-hud, .mirror-selector, .crank-status, .mechanics-readout, .debug-toggle, .console-divider, .objective-label, .objective-copy, .keyboard-hint { grid-column: 1 / -1; }
   .control-panel h2 { margin: 10px 0 4px; }
   .control-description { min-height: 0; margin-bottom: 8px; }
   .target-progress { min-height: 23px; margin-bottom: 5px; }

@@ -33,6 +33,102 @@
     return magnitude(subtract(a, b));
   }
 
+  function angularAcceleration(torque, inertia) {
+    if (!Number.isFinite(torque) || !Number.isFinite(inertia) || inertia <= EPSILON) return 0;
+    return torque / inertia;
+  }
+
+  function calculateCrankTorque(crankAngularVelocity, coupling, maximumTorque) {
+    if (!Number.isFinite(crankAngularVelocity) || !Number.isFinite(coupling) || maximumTorque <= 0) return 0;
+    const torque = crankAngularVelocity * coupling;
+    return Math.max(-maximumTorque, Math.min(maximumTorque, torque));
+  }
+
+  function calculateWindTorque(direction, strength) {
+    if (!Number.isFinite(direction) || !Number.isFinite(strength) || strength <= 0) return 0;
+    return Math.max(-1, Math.min(1, direction)) * strength;
+  }
+
+  function createWindState(configuration) {
+    return {
+      condition: "NORMAL",
+      remaining: 0,
+      strength: configuration.baseStrength,
+      direction: configuration.direction,
+      targetStrength: configuration.baseStrength,
+      targetDirection: configuration.direction
+    };
+  }
+
+  function setWindCondition(wind, configuration, condition) {
+    const key = condition.toLowerCase();
+    const preset = key === "normal"
+      ? { strength: configuration.baseStrength, direction: configuration.direction, duration: 0 }
+      : configuration[key];
+    if (!preset) return wind;
+
+    wind.condition = condition;
+    wind.remaining = Math.max(0, preset.duration || 0);
+    wind.targetStrength = Math.max(0, preset.strength);
+    wind.targetDirection = Math.max(-1, Math.min(1, preset.direction));
+    return wind;
+  }
+
+  function updateWindState(wind, configuration, deltaSeconds, random = Math.random) {
+    const delta = Math.max(0, Number.isFinite(deltaSeconds) ? deltaSeconds : 0);
+    // Probabilities are hazard rates per second, keeping event chances frame-rate independent.
+    const rates = [
+      { condition: "GUST", probability: configuration.gust.probability },
+      { condition: "LULL", probability: configuration.lull.probability },
+      { condition: "CALM", probability: configuration.calm.probability }
+    ];
+
+    if (wind.condition === "NORMAL") {
+      const totalRate = rates.reduce((sum, event) => sum + Math.max(0, event.probability), 0);
+      if (totalRate > 0 && random() < 1 - Math.exp(-totalRate * delta)) {
+        let selection = random() * totalRate;
+        const event = rates.find((entry) => {
+          selection -= Math.max(0, entry.probability);
+          return selection < 0;
+        });
+        if (event) setWindCondition(wind, configuration, event.condition);
+      }
+    } else {
+      wind.remaining = Math.max(0, wind.remaining - delta);
+      if (wind.remaining === 0) setWindCondition(wind, configuration, "NORMAL");
+    }
+
+    const response = 1 - Math.exp(-Math.max(0, configuration.transitionSpeed) * delta);
+    wind.strength += (wind.targetStrength - wind.strength) * response;
+    wind.direction += (wind.targetDirection - wind.direction) * response;
+    return wind;
+  }
+
+  function updateAngularVelocity(velocity, torque, inertia, deltaSeconds, maximumSpeed = Infinity) {
+    if (!Number.isFinite(velocity) || !Number.isFinite(deltaSeconds) || deltaSeconds <= 0) return velocity || 0;
+    const safeMaximum = Math.max(0, maximumSpeed);
+    const nextVelocity = velocity + angularAcceleration(torque, inertia) * deltaSeconds;
+    return Math.max(-safeMaximum, Math.min(safeMaximum, nextVelocity));
+  }
+
+  function applyAngularDamping(velocity, damping, deltaSeconds) {
+    if (!Number.isFinite(velocity) || !Number.isFinite(deltaSeconds) || deltaSeconds <= 0) return velocity || 0;
+    return velocity * Math.exp(-Math.max(0, damping) * deltaSeconds);
+  }
+
+  function updateAngularPosition(angle, velocity, deltaSeconds, minimum, maximum) {
+    const lower = Math.min(minimum, maximum);
+    const upper = Math.max(minimum, maximum);
+    const nextAngle = angle + velocity * Math.max(0, deltaSeconds);
+    if (nextAngle < lower) return { angle: lower, velocity: Math.max(0, velocity) };
+    if (nextAngle > upper) return { angle: upper, velocity: Math.min(0, velocity) };
+    return { angle: nextAngle, velocity };
+  }
+
+  function wrappedAngleDifference(fromAngle, toAngle) {
+    return Math.atan2(Math.sin(toAngle - fromAngle), Math.cos(toAngle - fromAngle));
+  }
+
   function advanceWithinBounds(position, direction, distanceToTravel, minimum, maximum) {
     const lower = Math.min(minimum, maximum);
     const upper = Math.max(minimum, maximum);
@@ -253,6 +349,16 @@
     normalize,
     dot,
     distance,
+    angularAcceleration,
+    calculateCrankTorque,
+    calculateWindTorque,
+    createWindState,
+    setWindCondition,
+    updateWindState,
+    updateAngularVelocity,
+    applyAngularDamping,
+    updateAngularPosition,
+    wrappedAngleDifference,
     advanceWithinBounds,
     degreesToRadians,
     radiansToDegrees,

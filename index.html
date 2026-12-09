@@ -166,6 +166,24 @@
             <span>MECHANICAL CRANK</span>
             <b id="crank-state">READY</b>
           </div>
+          <div class="mechanics-readout" id="mechanics-readout">
+            <div class="mechanics-row">
+              <span>CRANK DRIVE</span>
+              <strong id="crank-output">0%</strong>
+            </div>
+            <div class="mechanics-row">
+              <span>ANGULAR VELOCITY</span>
+              <strong id="angular-velocity">0.0°/s</strong>
+            </div>
+            <div class="mechanics-row">
+              <span>WIND STATE</span>
+              <strong class="wind-state wind-state--normal" id="wind-state" aria-live="polite">NORMAL</strong>
+            </div>
+            <div class="mechanics-row">
+              <span>WIND TORQUE</span>
+              <strong id="wind-readout">↻ CW · 0.16 N·m</strong>
+            </div>
+          </div>
           <button class="debug-toggle" id="debug-toggle" type="button" aria-pressed="false">DEBUG: OFF <kbd>F3</kbd></button>
           <div class="angle-readout"><span>REFLECTION ANGLE</span><b id="angle-value">0°</b></div>
           <input class="angle-slider" id="angle-slider" type="range" min="-80" max="80" step="1" value="0" aria-label="Mirror angle">
@@ -180,7 +198,7 @@
           <p class="objective-copy" id="objective-copy">Direct the beam to the receiver.</p>
         </aside>
       </div>
-      <div class="game-bottom"><span>HELIOSTAT ARRAY <b id="array-count">01 / 01</b></span><span>SELECT · DRAG HANDLE · TURN CRANK</span><span>WIND: <b>STEADY</b></span></div>
+      <div class="game-bottom"><span>HELIOSTAT ARRAY <b id="array-count">01 / 01</b></span><span>SELECT · DRAG HANDLE · TURN CRANK</span><span>WIND: <b id="wind-bottom">CW · 0.16 N·m</b></span></div>
     </section>
   </main>
 

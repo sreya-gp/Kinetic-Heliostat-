@@ -113,12 +113,27 @@
     clearActiveInput();
     state = {
       level,
-      mirrors: level.mirrors.map((mirror) => ({ ...mirror, targetAngle: mirror.angle })),
+      mirrors: level.mirrors.map((mirror) => ({
+        ...mirror,
+        angle: mirror.angle,
+        targetAngle: mirror.angle,
+        manualControl: false,
+        angularVelocity: 0,
+        minimumAngle: physics.degreesToRadians(level.mechanics.angleMin),
+        maximumAngle: physics.degreesToRadians(level.mechanics.angleMax)
+      })),
       collectors: level.receivers.map((receiver) => ({
         position: { x: receiver.x, y: receiver.y },
         direction: receiver.movement ? receiver.movement.direction : 0
       })),
-      cranks: level.mirrors.map(() => ({ angle: -Math.PI / 3, activity: 0, held: false })),
+      cranks: level.mirrors.map(() => ({
+        angle: -Math.PI / 3,
+        angularVelocity: 0,
+        inputDirection: 1,
+        activity: 0,
+        held: false
+      })),
+      wind: physics.createWindState(level.mechanics.wind),
       selectedMirror: 0,
       solved: false,
       illuminationProgress: 0,
@@ -144,13 +159,22 @@
     document.querySelector("#illumination-time").textContent = `0.0 / ${illuminationDuration.toFixed(1)} s`;
     document.querySelector("#array-count").textContent = `${String(level.mirrors.length).padStart(2, "0")} / ${String(level.receivers.length).padStart(2, "0")}`;
     document.querySelector("#control-description").textContent = level.mirrors.length === 1
-      ? "Rotate the mirror to redirect sunlight into the receiver."
-      : "Select each mirror and align both beams with their receivers.";
+      ? "Adjust the mirror, then crank to build momentum against the wind."
+      : "Align both mirrors. Crank to add momentum and compensate for the wind.";
     document.querySelector("#interaction-hint").textContent = level.mirrors.length === 1
-      ? "Drag the amber handle to rotate · ← / → or A / D · drag the crank to turn"
-      : "Select a mirror, drag its amber handle · ← / → or A / D · drag the crank";
+      ? "Drag mirror handle · ← / → or A / D · tap or drag crank for torque"
+      : "Select and drag mirror handles · ← / → or A / D · tap or drag crank";
     document.querySelector("#crank-state").textContent = "READY";
     document.querySelector("#crank-indicator").closest(".crank-status").classList.remove("active");
+    const minimumDegrees = level.mechanics.angleMin;
+    const maximumDegrees = level.mechanics.angleMax;
+    slider.min = String(minimumDegrees);
+    slider.max = String(maximumDegrees);
+    document.querySelector(".range-labels").innerHTML =
+      `<span>${minimumDegrees}°</span><span>0°</span><span>+${maximumDegrees}°</span>`;
+    updateWindHud(state.wind);
+    document.querySelector("#crank-output").textContent = "0%";
+    document.querySelector("#angular-velocity").textContent = "0.0°/s";
     document.querySelector("#target-progress").innerHTML = level.receivers
       .map((receiver, index) => `<span class="progress-chip" data-target="${index}">${receiver.label}</span>`).join("");
     updateCollectorHud(level.receivers.map(() => ({ hit: false })));
@@ -196,9 +220,12 @@
 
   function setMirrorTargetAngle(degrees) {
     if (!canInteract()) return;
-    const bounded = Math.max(-80, Math.min(80, degrees));
+    const minimumDegrees = physics.radiansToDegrees(state.mirrors[state.selectedMirror].minimumAngle);
+    const maximumDegrees = physics.radiansToDegrees(state.mirrors[state.selectedMirror].maximumAngle);
+    const bounded = Math.max(minimumDegrees, Math.min(maximumDegrees, degrees));
     const mirror = state.mirrors[state.selectedMirror];
     mirror.targetAngle = bounded * Math.PI / 180;
+    mirror.manualControl = true;
     slider.value = String(Math.round(bounded));
     if (!settings.motion) startRendering();
   }
@@ -642,12 +669,43 @@
     };
   }
 
+  function getWindDescription(wind) {
+    const direction = Math.abs(wind.direction) < .15
+      ? "SHIFTING"
+      : wind.direction > 0 ? "↻ CW" : "↺ CCW";
+    return `${direction} · ${wind.strength.toFixed(2)} N·m`;
+  }
+
+  function updateWindHud(wind) {
+    const stateLabel = document.querySelector("#wind-state");
+    const condition = wind.condition.toLowerCase();
+    stateLabel.textContent = wind.condition === "GUST"
+      ? "GUST · ACTIVE"
+      : wind.condition === "LULL" ? "LULL · ACTIVE" : wind.condition;
+    stateLabel.className = `wind-state wind-state--${condition}`;
+    document.querySelector("#wind-readout").textContent = getWindDescription(wind);
+    document.querySelector("#wind-bottom").textContent = `${wind.condition} · ${getWindDescription(wind)}`;
+  }
+
   function activateCrank(index, pointerAngle) {
     if (!canInteract() || index < 0 || index >= state.cranks.length) return;
     const crank = state.cranks[index];
-    crank.angle = Number.isFinite(pointerAngle) ? pointerAngle : crank.angle + .55;
+    const angleDelta = Number.isFinite(pointerAngle)
+      ? physics.wrappedAngleDifference(crank.angle, pointerAngle)
+      : .55;
+    if (Math.abs(angleDelta) > .04) crank.inputDirection = Math.sign(angleDelta);
+    else crank.inputDirection = crank.angularVelocity < 0 ? -1 : 1;
+    crank.angularVelocity = Math.max(
+      -state.level.mechanics.crankMaxSpeed,
+      Math.min(
+        state.level.mechanics.crankMaxSpeed,
+        crank.angularVelocity + crank.inputDirection * state.level.mechanics.crankImpulse
+      )
+    );
     crank.activity = 1;
     crank.held = activePointer?.type === "crank" && activePointer.mirrorIndex === index;
+    state.mirrors[index].targetAngle = state.mirrors[index].angle;
+    state.mirrors[index].manualControl = false;
     updateCrankIndicator();
     startRendering();
   }
@@ -656,7 +714,8 @@
     const active = Boolean(state && state.cranks.some((crank) => crank.activity > .05));
     const indicator = document.querySelector("#crank-indicator").closest(".crank-status");
     indicator.classList.toggle("active", active);
-    const label = active ? "TURNING" : "READY";
+    const held = Boolean(state && state.cranks.some((crank) => crank.held));
+    const label = held ? "CRANKING" : active ? "COASTING" : "READY";
     const status = document.querySelector("#crank-state");
     if (status.textContent !== label) status.textContent = label;
   }
@@ -694,18 +753,24 @@
   function drawWindIndicator(time) {
     const x = 866;
     const y = 104;
+    const wind = state.wind;
+    const windColor = wind.condition === "GUST"
+      ? "#f0a85e"
+      : wind.condition === "LULL" || wind.condition === "CALM" ? "#8bc9c3" : "#d7c18e";
     context.save();
     context.fillStyle = "rgba(18, 27, 29, .72)";
     context.strokeStyle = "rgba(143, 164, 161, .3)";
     context.lineWidth = 1;
     context.beginPath();
-    context.roundRect(x - 43, y - 27, 86, 54, 4);
+    context.roundRect(x - 56, y - 27, 112, 54, 4);
     context.fill();
     context.stroke();
-    const rotation = settings.motion ? time * .00035 : 0;
+    const rotation = settings.motion
+      ? time * .00055 * wind.direction * wind.strength
+      : 0;
     context.translate(x, y - 5);
     context.rotate(rotation);
-    context.strokeStyle = "#d7c18e";
+    context.strokeStyle = windColor;
     context.lineWidth = 2;
     for (let blade = 0; blade < 3; blade += 1) {
       context.rotate(Math.PI * 2 / 3);
@@ -714,7 +779,7 @@
       context.lineTo(0, -13);
       context.stroke();
     }
-    context.fillStyle = "#efc777";
+    context.fillStyle = windColor;
     context.beginPath();
     context.arc(0, 0, 3, 0, Math.PI * 2);
     context.fill();
@@ -722,7 +787,9 @@
     context.fillStyle = "#aab7ac";
     context.font = "8px Segoe UI, sans-serif";
     context.textAlign = "center";
-    context.fillText("WIND / STEADY", x, y + 20);
+    const windDirection = Math.abs(wind.direction) < .15 ? "SHIFT" : wind.direction > 0 ? "CW" : "CCW";
+    context.fillStyle = windColor;
+    context.fillText(`${wind.condition} · ${windDirection} · ${wind.strength.toFixed(2)}`, x, y + 20);
     context.textAlign = "start";
   }
 
@@ -1055,49 +1122,126 @@
   function updateGame(time) {
     if (!state) return;
     const elapsed = lastFrameTime ? Math.max(0, time - lastFrameTime) : 16;
-    const delta = Math.min(elapsed, 50);
     const elapsedSeconds = elapsed / 1000;
+    const controlDeltaSeconds = Math.min(elapsedSeconds, .05);
     lastFrameTime = time;
 
     const direction = Number(pressedKeys.has("arrowright") || pressedKeys.has("d")) -
       Number(pressedKeys.has("arrowleft") || pressedKeys.has("a"));
     if (direction !== 0 && canInteract()) {
       const selected = state.mirrors[state.selectedMirror];
-      const target = selected.targetAngle * 180 / Math.PI + direction * settings.rotationStep * 8 * delta / 1000;
-      selected.targetAngle = Math.max(-80, Math.min(80, target)) * Math.PI / 180;
+      const target = physics.radiansToDegrees(selected.targetAngle) +
+        direction * settings.rotationStep * 8 * controlDeltaSeconds;
+      selected.targetAngle = physics.degreesToRadians(Math.max(
+        physics.radiansToDegrees(selected.minimumAngle),
+        Math.min(physics.radiansToDegrees(selected.maximumAngle), target)
+      ));
+      selected.manualControl = true;
       slider.value = String(Math.round(selected.targetAngle * 180 / Math.PI));
     }
 
     let activeRotation = false;
+    updateMechanicalSystem(elapsedSeconds);
     state.mirrors.forEach((mirror, index) => {
-      const difference = mirror.targetAngle - mirror.angle;
-      if (Math.abs(difference) > .0008) {
-        mirror.angle += difference * (1 - Math.exp(-delta / 72));
-        activeRotation = true;
-      } else {
-        mirror.angle = mirror.targetAngle;
-      }
+      if (Math.abs(mirror.angularVelocity) > .002) activeRotation = true;
       if (index === state.selectedMirror) {
         const degrees = Math.round(mirror.angle * 180 / Math.PI);
         const angleLabel = `${degrees > 0 ? "+" : ""}${degrees}°`;
         const readout = document.querySelector("#angle-value");
         if (readout.textContent !== angleLabel) readout.textContent = angleLabel;
+        const velocity = physics.radiansToDegrees(mirror.angularVelocity);
+        document.querySelector("#angular-velocity").textContent = `${velocity >= 0 ? "+" : ""}${velocity.toFixed(1)}°/s`;
       }
-    });
-
-    state.cranks.forEach((crank) => {
-      if (!crank.held) crank.activity = Math.max(0, crank.activity - delta / 900);
     });
     updateCrankIndicator();
     advanceCollectorsAndObjective(elapsedSeconds);
     return activeRotation;
   }
 
+  function updateMechanicalSystem(deltaSeconds) {
+    const mechanics = state.level.mechanics;
+    const steps = Math.max(1, Math.ceil(deltaSeconds / .02));
+    const stepSeconds = deltaSeconds / steps;
+    const maximumControlTorque = mechanics.maxControlTorque || 7;
+
+    for (let step = 0; step < steps; step += 1) {
+      physics.updateWindState(state.wind, mechanics.wind, stepSeconds);
+      state.cranks.forEach((crank, index) => {
+        const mirror = state.mirrors[index];
+        if (crank.held) {
+          crank.angularVelocity = physics.updateAngularVelocity(
+            crank.angularVelocity,
+            crank.inputDirection * mechanics.crankAcceleration,
+            1,
+            stepSeconds,
+            mechanics.crankMaxSpeed
+          );
+        }
+        crank.angularVelocity = physics.applyAngularDamping(
+          crank.angularVelocity,
+          mechanics.crankDamping,
+          stepSeconds
+        );
+        crank.angle = physics.wrappedAngleDifference(0, crank.angle + crank.angularVelocity * stepSeconds);
+        crank.activity = Math.max(
+          crank.held ? .3 : 0,
+          Math.min(1, Math.abs(crank.angularVelocity) / mechanics.crankMaxSpeed)
+        );
+
+        if (!mirror.manualControl && (crank.held || Math.abs(crank.angularVelocity) > .08)) {
+          mirror.targetAngle = mirror.angle;
+        }
+        const controlDifference = mirror.targetAngle - mirror.angle;
+        const controlTorque = Math.max(
+          -maximumControlTorque,
+          Math.min(
+            maximumControlTorque,
+            controlDifference * mechanics.controlStiffness -
+              mirror.angularVelocity * (mechanics.controlDamping || 0)
+          )
+        );
+        const crankTorque = physics.calculateCrankTorque(
+          crank.angularVelocity,
+          mechanics.crankCoupling,
+          mechanics.maxCrankTorque
+        );
+        const windTorque = physics.calculateWindTorque(
+          state.wind.direction,
+          state.wind.strength
+        );
+        const totalTorque = controlTorque + crankTorque + windTorque;
+        let velocity = physics.updateAngularVelocity(
+          mirror.angularVelocity,
+          totalTorque,
+          mechanics.inertia,
+          stepSeconds,
+          mechanics.maxAngularSpeed
+        );
+        velocity = physics.applyAngularDamping(velocity, mechanics.damping, stepSeconds);
+        const updated = physics.updateAngularPosition(
+          mirror.angle,
+          velocity,
+          stepSeconds,
+          mirror.minimumAngle,
+          mirror.maximumAngle
+        );
+        mirror.angle = updated.angle;
+        mirror.angularVelocity = updated.velocity;
+      });
+    }
+
+    const crankActivity = state.cranks.reduce((total, crank) => total + crank.activity, 0) / state.cranks.length;
+    document.querySelector("#crank-output").textContent = `${Math.round(crankActivity * 100)}%`;
+    document.querySelector("#crank-state").title = `Crank activity ${Math.round(crankActivity * 100)}%`;
+    updateWindHud(state.wind);
+  }
+
   function needsAnimation(activeRotation) {
     const movingCollector = state.level.receivers.some((receiver) => receiver.movement && receiver.movement.speed > 0);
     return settings.motion || activeRotation || pressedKeys.size > 0 ||
       Boolean(activePointer && activePointer.type === "crank") ||
-      state.cranks.some((crank) => crank.activity > 0) || movingCollector;
+      state.cranks.some((crank) => crank.activity > .01 || Math.abs(crank.angularVelocity) > .01) ||
+      state.mirrors.some((mirror) => Math.abs(mirror.angularVelocity) > .002) || movingCollector;
   }
 
   function renderLoop(time) {
@@ -1189,6 +1333,8 @@
     if (target.type === "crank") {
       const point = getCanvasPoint(event);
       const { gear } = crankGeometry(state.mirrors[target.index], target.index);
+      const pointerAngle = Math.atan2(point.y - gear.y, point.x - gear.x);
+      activePointer.lastPointerAngle = pointerAngle;
       activateCrank(target.index, Math.atan2(point.y - gear.y, point.x - gear.x));
     }
   }
@@ -1205,10 +1351,12 @@
     } else if (activePointer.type === "crank") {
       const { gear } = crankGeometry(state.mirrors[activePointer.mirrorIndex], activePointer.mirrorIndex);
       const crank = state.cranks[activePointer.mirrorIndex];
-      crank.angle = Math.atan2(point.y - gear.y, point.x - gear.x);
-      crank.activity = 1;
+      const pointerAngle = Math.atan2(point.y - gear.y, point.x - gear.x);
+      const angleDelta = physics.wrappedAngleDifference(activePointer.lastPointerAngle, pointerAngle);
+      if (Math.abs(angleDelta) > .01) crank.inputDirection = Math.sign(angleDelta);
+      activePointer.lastPointerAngle = pointerAngle;
       updateCrankIndicator();
-      startRendering();
+      if (!animationFrame) startRendering();
     }
   }
 
