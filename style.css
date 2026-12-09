@@ -119,7 +119,7 @@ h1 span { color: var(--gold-bright); }
 .back-button { align-self: flex-start; margin-top: 28px; }
 .back-button span { margin-right: 9px; color: var(--gold); }
 
-.instruction-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; width: min(900px, 100%); }
+.instruction-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; width: min(900px, 100%); }
 .info-card { position: relative; min-height: 190px; padding: 23px 20px; border: 1px solid var(--line); background: rgba(23,31,32,.78); }
 .info-number { position: absolute; top: 18px; right: 17px; color: #65706a; font: 11px monospace; letter-spacing: .1em; }
 .info-symbol { display: block; margin-bottom: 19px; color: var(--gold); font-size: 22px; }
@@ -138,6 +138,12 @@ h1 span { color: var(--gold-bright); }
 .toggle-input::before { position: absolute; top: 3px; left: 3px; width: 13px; height: 13px; content: ""; border-radius: 50%; background: #a3aaa1; transition: transform .2s ease, background .2s ease; }
 .toggle-input:checked { border-color: rgba(237,185,95,.55); background: rgba(237,185,95,.28); }
 .toggle-input:checked::before { background: var(--gold-bright); transform: translateX(17px); }
+.volume-control { min-width: 200px; display: flex; align-items: center; gap: 12px; }
+.volume-control input { width: 100%; accent-color: var(--gold); touch-action: pan-y; }
+.volume-control output { min-width: 38px; color: var(--gold-bright); font-size: 11px; text-align: right; }
+.settings-help { width: min(640px, 100%); margin: 14px 0 0; color: var(--muted); font-size: 11px; line-height: 1.7; }
+.settings-help b { color: #d6d9ce; font-weight: 600; }
+.tutorial-replay { width: min(300px, 100%); justify-content: center; margin-top: 20px; }
 .credits-panel { width: min(460px, 100%); padding: 33px 28px; border: 1px solid var(--line); background: rgba(23,31,32,.86); text-align: center; }
 .credits-emblem { width: 54px; height: 54px; margin: 0 auto 15px; display: grid; place-items: center; border: 1px solid rgba(237,185,95,.45); color: var(--gold); font: 700 15px var(--font-display); transform: rotate(45deg); }
 .credits-title { margin: 21px 0 7px; color: var(--gold-bright); font-size: 10px; letter-spacing: .2em; }
@@ -220,6 +226,9 @@ kbd { display: inline-grid; min-width: 15px; height: 15px; margin: 0 2px; place-
 .objective-status[data-state="paused"] { border-color: rgba(139,201,195,.36); color: #8bc9c3; }
 .objective-status[data-state="complete"] { border-color: rgba(120,196,151,.42); color: #9cdbb1; }
 .objective-copy { margin: 6px 0 0; color: #b4bab1; font-size: 10px; line-height: 1.6; }
+.player-hint { display: flex; align-items: flex-start; gap: 9px; margin-top: 10px; padding: 9px 10px; border-left: 2px solid var(--teal); background: rgba(61,101,94,.12); color: #c4d2c9; font-size: 10px; line-height: 1.55; }
+.player-hint b { flex: 0 0 auto; color: var(--teal); font-size: 8px; letter-spacing: .12em; }
+.player-hint[hidden] { display: none; }
 .game-bottom { display: flex; justify-content: space-between; padding: 8px 0 3px; border-top: 1px solid var(--line); font-size: 8px; }
 .game-bottom b { color: #bac0b7; font-weight: 500; }
 
@@ -235,6 +244,20 @@ kbd { display: inline-grid; min-width: 15px; height: 15px; margin: 0 2px; place-
 .victory-actions .button-arrow { position: absolute; right: 15px; }
 .pause-mark { font: 700 17px var(--font-display); }
 .pause-panel .victory-actions .text-button { padding: 8px 12px; }
+
+.tutorial-overlay { position: fixed; z-index: 8; inset: 0; display: grid; place-items: center; padding: 20px; background: rgba(7,11,11,.82); backdrop-filter: blur(6px); }
+.tutorial-dialog { width: min(520px, 100%); padding: 30px; border: 1px solid rgba(237,185,95,.4); background: radial-gradient(ellipse at 50% 0%, rgba(160,115,49,.16), transparent 48%), #192120; box-shadow: 0 22px 90px rgba(0,0,0,.52); }
+.tutorial-kicker { display: flex; align-items: center; gap: 9px; color: var(--gold); font-size: 8px; font-weight: 600; letter-spacing: .17em; }
+.tutorial-kicker .eyebrow-line { flex: 0 0 22px; }
+.tutorial-step-count { margin-left: auto; color: #b5c2ba; white-space: nowrap; }
+.tutorial-dialog h2 { margin: 22px 0 9px; font: 700 29px/1.1 var(--font-display); }
+.tutorial-dialog > p { min-height: 72px; margin-bottom: 20px; color: #c1c9c0; font-size: 13px; line-height: 1.75; }
+.tutorial-actions { display: grid; grid-template-columns: 1fr 1.4fr 1fr; align-items: center; gap: 10px; }
+.tutorial-actions button { min-height: 44px; }
+.tutorial-actions .text-button { text-align: center; }
+.tutorial-actions .menu-button { justify-content: center; }
+.tutorial-previous:disabled { opacity: .4; cursor: default; }
+.tutorial-skip { grid-column: 1 / -1; justify-self: center; }
 
 .no-motion *, .no-motion *::before, .no-motion *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: .01ms !important; }
 @keyframes screen-enter { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
@@ -272,6 +295,17 @@ kbd { display: inline-grid; min-width: 15px; height: 15px; margin: 0 2px; place-
   .instruction-grid { grid-template-columns: 1fr; }
   .info-card { min-height: 150px; }
   .info-card p { max-width: 390px; }
+  .setting-row { min-height: 76px; padding: 13px 14px; gap: 12px; }
+  .setting-row small { max-width: 235px; line-height: 1.5; }
+  .volume-control { min-width: 118px; max-width: 44%; gap: 6px; }
+  .volume-control output { min-width: 32px; font-size: 10px; }
+  .tutorial-dialog { padding: 23px 20px; }
+  .tutorial-dialog h2 { font-size: 25px; }
+  .tutorial-dialog > p { min-height: 88px; font-size: 12px; }
+  .tutorial-actions { grid-template-columns: 1fr 1.25fr; gap: 7px; }
+  .tutorial-actions .tutorial-previous { grid-column: 1; grid-row: 2; }
+  .tutorial-actions .menu-button { grid-column: 2; grid-row: 2; }
+  .tutorial-actions .tutorial-skip { grid-column: 1 / -1; grid-row: 3; }
   .game-screen { min-height: calc(100vh - 90px); }
   .game-topbar { min-height: 50px; }
   .game-nav-actions { gap: 5px; }
@@ -284,7 +318,7 @@ kbd { display: inline-grid; min-width: 15px; height: 15px; margin: 0 2px; place-
   .game-level-title b { margin-left: 0; font-size: 7px; }
   .game-layout { grid-template-columns: 1fr; align-content: start; gap: 12px; padding: 13px 0; }
   .control-panel { display: grid; grid-template-columns: 1fr auto; column-gap: 13px; padding: 13px; }
-  .panel-label, .control-panel h2, .control-description, .target-progress, .collector-hud, .mirror-selector, .crank-status, .mechanics-readout, .debug-toggle, .console-divider, .objective-label, .objective-copy, .keyboard-hint { grid-column: 1 / -1; }
+  .panel-label, .control-panel h2, .control-description, .target-progress, .collector-hud, .mirror-selector, .crank-status, .mechanics-readout, .debug-toggle, .console-divider, .objective-heading, .objective-copy, .player-hint, .keyboard-hint { grid-column: 1 / -1; }
   .control-panel h2 { margin: 10px 0 4px; }
   .control-description { min-height: 0; margin-bottom: 8px; }
   .target-progress { min-height: 23px; margin-bottom: 5px; }

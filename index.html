@@ -69,13 +69,15 @@
       <div class="screen-heading">
         <div class="eyebrow"><span class="eyebrow-line"></span> FIELD MANUAL / 01</div>
         <h2 id="how-to-title">How to <span>play</span></h2>
-        <p>A little precision turns a beam of sunlight into a beacon.</p>
+        <p>Follow the four steps to bring the observatory online.</p>
       </div>
       <div class="instruction-grid">
-        <article class="info-card"><span class="info-number">01</span><span class="info-symbol">◢</span><h3>Rotate the heliostat mirror</h3><p>Select a mirror, then drag its amber handle. Use the arrow keys or A / D for smooth rotation; the slider and − / + buttons are alternatives.</p></article>
-        <article class="info-card"><span class="info-number">02</span><span class="info-symbol sunlight-symbol">☼</span><h3>Reflect sunlight toward the receiver</h3><p>Adjust the mirror until its reflected beam reaches the glowing receiver. Click a mirror in the level to select it.</p></article>
-        <article class="info-card"><span class="info-number">03</span><span class="info-symbol">◎</span><h3>Light every receiver</h3><p>Level 1 teaches the alignment. Level 2 asks you to guide two beams at once. Tap or drag the crank to turn its mechanism.</p></article>
+        <article class="info-card"><span class="info-number">01</span><span class="info-symbol">◢</span><h3>Rotate the mirror</h3><p>Select a mirror, then drag its amber handle. Use ← / → or A / D on a keyboard, the angle slider, or the − / + buttons. On touchscreens, tap to select and drag the handle.</p></article>
+        <article class="info-card"><span class="info-number">02</span><span class="info-symbol sunlight-symbol">☼</span><h3>Guide the sunlight</h3><p>Watch the reflected beam and aim it at the receiver. Level 1 needs a steady hit; Level 2 needs both receivers lit at the same time.</p></article>
+        <article class="info-card"><span class="info-number">03</span><span class="info-symbol">⟳</span><h3>Turn the crank</h3><p>Click, tap, or drag the crank to build momentum. The mirror responds smoothly; keep turning to add torque, then release to let it coast.</p></article>
+        <article class="info-card"><span class="info-number">04</span><span class="info-symbol">≋</span><h3>Read the wind</h3><p>CALM, NORMAL, GUST, and LULL change the force and direction on the mirror. Check the wind indicator and compensate with the mirror and crank.</p></article>
       </div>
+      <button class="menu-button tutorial-replay" id="guided-tutorial" type="button">Replay guided tutorial</button>
       <button class="text-button back-button" data-screen="menu"><span aria-hidden="true">←</span> Back to main menu</button>
     </section>
 
@@ -96,10 +98,22 @@
           </select>
         </label>
         <label class="setting-row" for="motion-toggle">
-          <span><b>Ambient motion</b><small>Subtle animated sunlight and mechanical details</small></span>
+          <span><b>Visual effects</b><small>Toggle ambient motion and decorative animation</small></span>
           <input class="toggle-input" type="checkbox" id="motion-toggle" checked>
         </label>
+        <label class="setting-row" for="sound-toggle">
+          <span><b>Sound effects</b><small>Optional cues for mirrors, crank, wind, collectors, and completion</small></span>
+          <input class="toggle-input" type="checkbox" id="sound-toggle">
+        </label>
+        <label class="setting-row sound-setting-row" for="sound-volume">
+          <span><b>Sound volume</b><small>Adjust cue loudness; sound stays muted when effects are off</small></span>
+          <span class="volume-control">
+            <input id="sound-volume" type="range" min="0" max="100" step="5" value="45" aria-label="Sound volume">
+            <output id="sound-volume-value" for="sound-volume">45%</output>
+          </span>
+        </label>
       </div>
+      <p class="settings-help"><b>Keyboard:</b> use ← / → or A / D to rotate. <b>Mouse or touch:</b> select a mirror and drag its handle; tap or drag the crank. All game buttons are keyboard-focusable.</p>
       <button class="text-button back-button" data-screen="menu"><span aria-hidden="true">←</span> Back to main menu</button>
     </section>
 
@@ -199,6 +213,10 @@
             <span class="objective-status" id="objective-status" role="status" aria-live="polite">ALIGN BEAM</span>
           </div>
           <p class="objective-copy" id="objective-copy">Direct the beam to the receiver.</p>
+          <aside class="player-hint" id="player-hint" role="status" aria-live="polite" hidden>
+            <b>TIP</b>
+            <span id="player-hint-copy"></span>
+          </aside>
         </aside>
       </div>
       <div class="game-bottom"><span>HELIOSTAT ARRAY <b id="array-count">01 / 01</b></span><span>SELECT · DRAG HANDLE · TURN CRANK</span><span>WIND: <b id="wind-bottom">CW · 0.16 N·m</b></span></div>
@@ -230,6 +248,19 @@
         <button class="text-button" data-screen="menu">Return to main menu</button>
       </div>
     </div>
+  </div>
+
+  <div class="tutorial-overlay" id="tutorial-overlay" hidden>
+    <section class="tutorial-dialog" role="dialog" aria-modal="true" aria-labelledby="tutorial-title">
+      <div class="tutorial-kicker"><span class="eyebrow-line"></span> FIRST-FLIGHT GUIDE <span class="tutorial-step-count" id="tutorial-step-count">STEP 1 OF 4</span></div>
+      <h2 id="tutorial-title">Rotate the mirror</h2>
+      <p id="tutorial-copy" aria-live="polite">Select a mirror, then adjust its angle with the amber handle, keyboard, slider, or rotate buttons.</p>
+      <div class="tutorial-actions">
+        <button class="text-button tutorial-previous" id="tutorial-previous" type="button" disabled>Previous</button>
+        <button class="menu-button primary-button" id="tutorial-next" type="button">Next</button>
+        <button class="text-button tutorial-skip" id="tutorial-skip" type="button">Skip tutorial</button>
+      </div>
+    </section>
   </div>
 </body>
 </html>

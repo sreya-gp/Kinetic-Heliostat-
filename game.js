@@ -11,13 +11,43 @@
   const levelGrid = document.querySelector("#level-grid");
   const overlay = document.querySelector("#victory-overlay");
   const pauseOverlay = document.querySelector("#pause-overlay");
+  const tutorialOverlay = document.querySelector("#tutorial-overlay");
+  const appShell = document.querySelector(".app-shell");
   const debugToggle = document.querySelector("#debug-toggle");
   const slider = document.querySelector("#angle-slider");
   const rotateStep = document.querySelector("#rotation-step");
   const motionToggle = document.querySelector("#motion-toggle");
+  const soundToggle = document.querySelector("#sound-toggle");
+  const soundVolume = document.querySelector("#sound-volume");
+  const soundVolumeValue = document.querySelector("#sound-volume-value");
   const world = { width: 960, height: 540 };
   const mirrorHalfLength = 30;
   const maximumRayDistance = 1500;
+  const tutorialSteps = [
+    {
+      title: "Rotate the mirror",
+      copy: "Select a mirror, then adjust its angle with the amber handle, slider, or rotate buttons. On a keyboard use Left / Right or A / D; on touch, tap to select and drag the handle."
+    },
+    {
+      title: "Guide the sunlight",
+      copy: "Aim the reflected beam at its receiver. Follow the beam and the receiver status in the HUD. Level 1 needs a steady hit; Level 2 needs both receivers lit together."
+    },
+    {
+      title: "Build momentum with the crank",
+      copy: "Click, tap, or drag the crank to add torque. The mirror accelerates smoothly and coasts after release. Repeated turns build momentum; the crank does not snap the mirror to a new angle."
+    },
+    {
+      title: "Watch the wind",
+      copy: "CALM, NORMAL, GUST, and LULL change wind strength and direction. Read the text and arrow in the HUD, then compensate with mirror adjustments and crank input."
+    }
+  ];
+  const soundCues = {
+    mirror: { frequency: 360, endFrequency: 440, duration: 0.075, type: "triangle" },
+    crank: { frequency: 125, endFrequency: 190, duration: 0.14, type: "square" },
+    gust: { frequency: 180, endFrequency: 90, duration: 0.3, type: "sawtooth" },
+    collector: { frequency: 660, endFrequency: 880, duration: 0.17, type: "sine" },
+    complete: { frequency: 523, endFrequency: 784, duration: 0.42, type: "sine" }
+  };
 
   let state = null;
   let isPaused = false;
@@ -28,6 +58,12 @@
   let lastFrameTime = 0;
   let progress = loadProgress();
   let settings = loadSettings();
+  let audioContext = null;
+  let masterGain = null;
+  let lastMirrorSoundTime = 0;
+  let tutorialStep = 0;
+  let tutorialReturnTo = "menu";
+  let tutorialPreviousFocus = null;
 
   function loadProgress() {
     try {
@@ -50,22 +86,133 @@
   function loadSettings() {
     try {
       const saved = JSON.parse(localStorage.getItem(settingsKey) || "{}");
-      return { rotationStep: [2, 5, 10, 15].includes(saved.rotationStep) ? saved.rotationStep : 5, motion: saved.motion !== false };
+      const prefersReducedMotion = window.matchMedia &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      return {
+        rotationStep: [2, 5, 10, 15].includes(saved.rotationStep) ? saved.rotationStep : 5,
+        motion: typeof saved.motion === "boolean" ? saved.motion : !prefersReducedMotion,
+        soundEnabled: saved.soundEnabled === true,
+        soundVolume: Number.isFinite(saved.soundVolume)
+          ? Math.max(0, Math.min(1, saved.soundVolume))
+          : 0.45,
+        tutorialSeen: saved.tutorialSeen === true
+      };
     } catch (error) {
       console.warn("Could not read saved settings.", error);
-      return { rotationStep: 5, motion: true };
+      return { rotationStep: 5, motion: true, soundEnabled: false, soundVolume: 0.45, tutorialSeen: false };
     }
   }
 
   function saveSettings() {
     settings.rotationStep = Number(rotateStep.value);
     settings.motion = motionToggle.checked;
+    settings.soundEnabled = soundToggle.checked;
+    settings.soundVolume = Number(soundVolume.value) / 100;
     try {
       localStorage.setItem(settingsKey, JSON.stringify(settings));
     } catch (error) {
       console.warn("Could not save game settings.", error);
     }
     document.body.classList.toggle("no-motion", !settings.motion);
+    updateMasterGain();
+  }
+
+  function getAudioContext() {
+    if (!settings.soundEnabled) return null;
+    const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextConstructor) return null;
+    if (!audioContext) {
+      audioContext = new AudioContextConstructor();
+      masterGain = audioContext.createGain();
+      masterGain.gain.value = settings.soundVolume;
+      masterGain.connect(audioContext.destination);
+    }
+    if (audioContext.state === "suspended") {
+      audioContext.resume().catch((error) => console.warn("Could not resume sound playback.", error));
+    }
+    return audioContext;
+  }
+
+  function updateMasterGain() {
+    if (!audioContext || !masterGain) return;
+    masterGain.gain.setTargetAtTime(
+      settings.soundEnabled ? settings.soundVolume : 0,
+      audioContext.currentTime,
+      0.02
+    );
+  }
+
+  function playSound(name) {
+    if (!settings.soundEnabled || settings.soundVolume <= 0) return;
+    const cue = soundCues[name];
+    if (!cue) return;
+    const now = performance.now();
+    if (name === "mirror" && now - lastMirrorSoundTime < 130) return;
+    if (name === "mirror") lastMirrorSoundTime = now;
+    const audio = getAudioContext();
+    if (!audio || !masterGain) return;
+
+    const oscillator = audio.createOscillator();
+    const envelope = audio.createGain();
+    const start = audio.currentTime;
+    oscillator.type = cue.type;
+    oscillator.frequency.setValueAtTime(cue.frequency, start);
+    oscillator.frequency.exponentialRampToValueAtTime(cue.endFrequency, start + cue.duration);
+    envelope.gain.setValueAtTime(0.0001, start);
+    envelope.gain.linearRampToValueAtTime(0.18, start + 0.012);
+    envelope.gain.exponentialRampToValueAtTime(0.0001, start + cue.duration);
+    oscillator.connect(envelope);
+    envelope.connect(masterGain);
+    oscillator.start(start);
+    oscillator.stop(start + cue.duration + 0.01);
+  }
+
+  function renderTutorialStep() {
+    const step = tutorialSteps[tutorialStep];
+    document.querySelector("#tutorial-step-count").textContent =
+      `STEP ${tutorialStep + 1} OF ${tutorialSteps.length}`;
+    document.querySelector("#tutorial-title").textContent = step.title;
+    document.querySelector("#tutorial-copy").textContent = step.copy;
+    document.querySelector("#tutorial-previous").disabled = tutorialStep === 0;
+    document.querySelector("#tutorial-next").textContent =
+      tutorialStep === tutorialSteps.length - 1
+        ? tutorialReturnTo === "game" ? "Start playing" : "Finish"
+        : "Next step";
+  }
+
+  function openTutorial(returnTo) {
+    tutorialReturnTo = returnTo;
+    tutorialPreviousFocus = document.activeElement;
+    tutorialStep = 0;
+    renderTutorialStep();
+    tutorialOverlay.hidden = false;
+    appShell.inert = true;
+    if (returnTo === "game" && state) {
+      clearActiveInput();
+      isPaused = true;
+      lastFrameTime = 0;
+      cancelAnimationFrame(animationFrame);
+      renderObjectiveStatus();
+    }
+    document.querySelector("#tutorial-next").focus();
+  }
+
+  function finishTutorial() {
+    const returnTo = tutorialReturnTo;
+    tutorialOverlay.hidden = true;
+    appShell.inert = false;
+    settings.tutorialSeen = true;
+    saveSettings();
+    if (returnTo === "game" && state && !state.solved) {
+      isPaused = false;
+      renderObjectiveStatus();
+      canvas.focus({ preventScroll: true });
+      startRendering();
+    } else {
+      showScreen(returnTo);
+      if (tutorialPreviousFocus && tutorialPreviousFocus.isConnected) tutorialPreviousFocus.focus();
+    }
+    tutorialReturnTo = "menu";
   }
 
   function showScreen(name) {
@@ -102,14 +249,15 @@
         <h3>${level.title}</h3>
         <p>${level.description}</p>
         <span class="level-launch" aria-hidden="true">${unlocked ? "↗" : "⌑"}</span>`;
-      if (unlocked) card.addEventListener("click", () => startLevel(level.id));
+      if (unlocked) card.addEventListener("click", () => startLevel(level.id, true));
       levelGrid.append(card);
     });
   }
 
-  function startLevel(id) {
+  function startLevel(id, offerTutorial = false) {
     const level = levels.find((item) => item.id === id);
     if (!level || (id === 2 && !progress.level2Unlocked)) return;
+    if (settings.soundEnabled) getAudioContext();
     clearActiveInput();
     state = {
       level,
@@ -134,10 +282,14 @@
         held: false
       })),
       wind: physics.createWindState(level.mechanics.wind),
+      lastWindCondition: "NORMAL",
+      receiverHits: level.receivers.map(() => false),
       selectedMirror: 0,
       solved: false,
       illuminationProgress: 0,
       objectiveStatus: "ALIGN BEAM",
+      hintElapsed: 0,
+      hintIndex: 0,
       startedAt: performance.now()
     };
     isPaused = false;
@@ -152,6 +304,8 @@
     document.querySelector("#hud-name").textContent = level.title.toUpperCase();
     document.querySelector("#objective-copy").textContent = level.objective;
     renderObjectiveStatus();
+    document.querySelector("#player-hint").hidden = true;
+    document.querySelector("#player-hint-copy").textContent = "";
     const illuminationMeter = document.querySelector("#illumination-meter");
     const illuminationDuration = level.requiredIllumination || 0;
     illuminationMeter.hidden = illuminationDuration <= 0;
@@ -195,6 +349,7 @@
     syncControls();
     showScreen("game");
     canvas.focus({ preventScroll: true });
+    if (offerTutorial && !settings.tutorialSeen) openTutorial("game");
   }
 
   function selectMirror(index) {
@@ -226,6 +381,7 @@
     const maximumDegrees = physics.radiansToDegrees(state.mirrors[state.selectedMirror].maximumAngle);
     const bounded = Math.max(minimumDegrees, Math.min(maximumDegrees, degrees));
     const mirror = state.mirrors[state.selectedMirror];
+    if (Math.abs(bounded - physics.radiansToDegrees(mirror.targetAngle)) > 0.1) playSound("mirror");
     mirror.targetAngle = bounded * Math.PI / 180;
     mirror.manualControl = true;
     slider.value = String(Math.round(bounded));
@@ -322,6 +478,8 @@
     results.forEach((result, index) => {
       const chip = document.querySelector(`[data-target="${index}"]`);
       if (chip) chip.classList.toggle("lit", result.hit);
+      if (result.hit && !state.receiverHits[index]) playSound("collector");
+      state.receiverHits[index] = result.hit;
     });
     updateCollectorHud(results);
 
@@ -390,6 +548,38 @@
     motionLabel.textContent = `${arrow} MOVING`;
   }
 
+  function updatePlayerHint(deltaSeconds) {
+    if (!state || state.solved) return;
+    const hint = document.querySelector("#player-hint");
+    const hintGoalReached = state.level.requiredIllumination
+      ? state.receiverHits[0]
+      : state.receiverHits.every(Boolean);
+    if (hintGoalReached) {
+      state.hintElapsed = 0;
+      state.hintIndex = 0;
+      hint.hidden = true;
+      return;
+    }
+
+    state.hintElapsed += deltaSeconds;
+    if (state.hintElapsed < 12) return;
+    state.hintElapsed = 0;
+    const hints = state.level.mirrors.length > 1
+      ? [
+          "Select one mirror at a time; each beam needs to reach its matching receiver.",
+          "Check the wind direction and use the crank to counter its torque."
+        ]
+      : [
+          "Select the mirror, then rotate it until the reflected beam reaches the receiver.",
+          "Try a small angle change and watch the beam and receiver indicator.",
+          "The collector moves along its track, so aim for where it is going."
+        ];
+    document.querySelector("#player-hint-copy").textContent =
+      hints[state.hintIndex % hints.length];
+    state.hintIndex += 1;
+    hint.hidden = false;
+  }
+
   function updateIlluminationHud(requiredIllumination) {
     const elapsed = Math.min(state.illuminationProgress, requiredIllumination);
     document.querySelector("#illumination-time").textContent =
@@ -402,6 +592,7 @@
   function completeLevel() {
     if (!state || state.solved) return;
     state.solved = true;
+    playSound("complete");
     state.objectiveStatus = "COMPLETE";
     renderObjectiveStatus();
     if (!progress.completed.includes(state.level.id)) progress.completed.push(state.level.id);
@@ -711,6 +902,7 @@
 
   function activateCrank(index, pointerAngle) {
     if (!canInteract() || index < 0 || index >= state.cranks.length) return;
+    playSound("crank");
     const crank = state.cranks[index];
     const angleDelta = Number.isFinite(pointerAngle)
       ? physics.wrappedAngleDifference(crank.angle, pointerAngle)
@@ -1177,6 +1369,7 @@
     });
     updateCrankIndicator();
     advanceCollectorsAndObjective(elapsedSeconds);
+    updatePlayerHint(elapsedSeconds);
     return activeRotation;
   }
 
@@ -1188,6 +1381,10 @@
 
     for (let step = 0; step < steps; step += 1) {
       physics.updateWindState(state.wind, mechanics.wind, stepSeconds);
+      if (state.wind.condition !== state.lastWindCondition) {
+        if (state.wind.condition === "GUST") playSound("gust");
+        state.lastWindCondition = state.wind.condition;
+      }
       state.cranks.forEach((crank, index) => {
         const mirror = state.mirrors[index];
         if (crank.held) {
@@ -1260,10 +1457,14 @@
 
   function needsAnimation(activeRotation) {
     const movingCollector = state.level.receivers.some((receiver) => receiver.movement && receiver.movement.speed > 0);
+    const hintGoalReached = state.level.requiredIllumination
+      ? state.receiverHits[0]
+      : state.receiverHits.every(Boolean);
     return settings.motion || activeRotation || pressedKeys.size > 0 ||
       Boolean(activePointer && activePointer.type === "crank") ||
       state.cranks.some((crank) => crank.activity > .01 || Math.abs(crank.angularVelocity) > .01) ||
-      state.mirrors.some((mirror) => Math.abs(mirror.angularVelocity) > .002) || movingCollector;
+      state.mirrors.some((mirror) => Math.abs(mirror.angularVelocity) > .002) ||
+      movingCollector || (!state.solved && !hintGoalReached);
   }
 
   function renderLoop(time) {
@@ -1394,6 +1595,20 @@
   }
 
   function handleKeyDown(event) {
+    if (!tutorialOverlay.hidden) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        finishTutorial();
+      } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+        event.preventDefault();
+        tutorialStep = Math.max(
+          0,
+          Math.min(tutorialSteps.length - 1, tutorialStep + (event.key === "ArrowRight" ? 1 : -1))
+        );
+        renderTutorialStep();
+      }
+      return;
+    }
     if (!canInteract()) return;
     if (event.key === "F3") {
       event.preventDefault();
@@ -1406,6 +1621,7 @@
     const key = event.key.toLowerCase();
     if (!["arrowleft", "arrowright", "a", "d"].includes(key)) return;
     event.preventDefault();
+    if (!pressedKeys.has(key)) playSound("mirror");
     pressedKeys.add(key);
     if (!animationFrame) startRendering();
   }
@@ -1434,8 +1650,22 @@
   document.querySelectorAll("[data-screen]").forEach((button) => {
     button.addEventListener("click", () => showScreen(button.dataset.screen));
   });
-  document.querySelector('[data-action="play"]').addEventListener("click", () => startLevel(1));
+  document.querySelector('[data-action="play"]').addEventListener("click", () => startLevel(1, true));
   document.querySelector('[data-action="levels"]').addEventListener("click", () => showScreen("levels"));
+  document.querySelector("#guided-tutorial").addEventListener("click", () => openTutorial("how-to"));
+  document.querySelector("#tutorial-previous").addEventListener("click", () => {
+    tutorialStep = Math.max(0, tutorialStep - 1);
+    renderTutorialStep();
+  });
+  document.querySelector("#tutorial-next").addEventListener("click", () => {
+    if (tutorialStep === tutorialSteps.length - 1) {
+      finishTutorial();
+      return;
+    }
+    tutorialStep += 1;
+    renderTutorialStep();
+  });
+  document.querySelector("#tutorial-skip").addEventListener("click", finishTutorial);
   document.querySelector("#restart-button").addEventListener("click", () => startLevel(state.level.id));
   document.querySelector("#pause-button").addEventListener("click", togglePause);
   document.querySelector("#resume-button").addEventListener("click", togglePause);
@@ -1464,8 +1694,18 @@
   });
   rotateStep.value = String(settings.rotationStep);
   motionToggle.checked = settings.motion;
+  soundToggle.checked = settings.soundEnabled;
+  soundVolume.value = String(Math.round(settings.soundVolume * 100));
+  soundVolumeValue.textContent = `${soundVolume.value}%`;
   document.body.classList.toggle("no-motion", !settings.motion);
   rotateStep.addEventListener("change", saveSettings);
   motionToggle.addEventListener("change", saveSettings);
+  soundToggle.addEventListener("change", saveSettings);
+  soundVolume.addEventListener("input", () => {
+    soundVolumeValue.textContent = `${soundVolume.value}%`;
+    settings.soundVolume = Number(soundVolume.value) / 100;
+    updateMasterGain();
+  });
+  soundVolume.addEventListener("change", saveSettings);
   showScreen("menu");
 })();
