@@ -30,7 +30,7 @@
     },
     {
       title: "Guide the sunlight",
-      copy: "Aim the reflected beam at its receiver. Follow the beam and the receiver status in the HUD. Level 1 needs a steady hit; Level 2 needs both receivers lit together."
+      copy: "Aim the reflected beam at its receiver. Follow the beam and receiver status in the HUD. Later levels add moving targets, simultaneous beams, and wind-timed alignment."
     },
     {
       title: "Build momentum with the crank",
@@ -235,28 +235,40 @@
 
   function renderLevelCards() {
     levelGrid.replaceChildren();
+    document.querySelector("#campaign-count").textContent = String(levels.length);
+    document.querySelector("#campaign-total").textContent =
+      `01 / ${String(levels.length).padStart(2, "0")}`;
     levels.forEach((level) => {
-      const unlocked = level.id === 1 || progress.level2Unlocked;
+      const unlocked = isLevelUnlocked(level);
       const completed = progress.completed.includes(level.id);
       const card = document.createElement("button");
       card.type = "button";
       card.className = "level-card";
       card.disabled = !unlocked;
-      card.setAttribute("aria-label", `Level ${level.id}: ${level.title}${unlocked ? "" : ", locked"}`);
+      card.setAttribute("aria-label", unlocked
+        ? `${completed ? "Replay" : "Start"} level ${level.id}: ${level.title}${completed ? ", complete" : ""}`
+        : `Level ${level.id}: ${level.title}, locked`);
       card.innerHTML = `
-        <div class="level-card-top"><span>FIELD ${String(level.id).padStart(2, "0")}</span><span class="level-state ${unlocked ? "" : "locked"}">${unlocked ? (completed ? "COMPLETE" : "UNLOCKED") : "LOCKED"}</span></div>
+        <div class="level-card-top"><span>FIELD ${String(level.id).padStart(2, "0")}</span><span class="level-state ${unlocked ? "" : "locked"}">${unlocked ? (completed ? "COMPLETE · REPLAY" : "UNLOCKED") : "LOCKED"}</span></div>
         <div class="level-art" aria-hidden="true"><span class="mini-sun"></span><span class="mini-beam"></span><span class="mini-mirror"></span>${level.receivers.map(() => '<span class="mini-target"></span>').join("")}</div>
         <h3>${level.title}</h3>
         <p>${level.description}</p>
-        <span class="level-launch" aria-hidden="true">${unlocked ? "↗" : "⌑"}</span>`;
+        <p class="level-objective"><b>OBJECTIVE</b> ${level.objective}</p>
+        <span class="level-launch" aria-hidden="true">${unlocked ? (completed ? "↻ REPLAY" : "↗ PLAY") : "LOCKED"}</span>`;
       if (unlocked) card.addEventListener("click", () => startLevel(level.id, true));
       levelGrid.append(card);
     });
   }
 
+  function isLevelUnlocked(level) {
+    return level.id === 1 ||
+      progress.completed.includes(level.id - 1) ||
+      (level.id === 2 && progress.level2Unlocked);
+  }
+
   function startLevel(id, offerTutorial = false) {
     const level = levels.find((item) => item.id === id);
-    if (!level || (id === 2 && !progress.level2Unlocked)) return;
+    if (!level || !isLevelUnlocked(level)) return;
     if (settings.soundEnabled) getAudioContext();
     clearActiveInput();
     state = {
@@ -485,14 +497,37 @@
 
     const requiredIllumination = state.level.requiredIllumination || 0;
     if (requiredIllumination > 0) {
-      state.illuminationProgress = results[0] && results[0].hit
-        ? Math.min(requiredIllumination, state.illuminationProgress + deltaSeconds)
-        : 0;
+      const litCount = results.filter((result) => result.hit).length;
+      const targetIlluminated = state.level.objectiveMode === "simultaneousHold"
+        ? litCount === results.length
+        : Boolean(results[0] && results[0].hit);
+      const conditionMet = !state.level.objectiveCondition ||
+        state.wind.condition === state.level.objectiveCondition;
+      if (targetIlluminated && conditionMet) {
+        state.illuminationProgress = Math.min(
+          requiredIllumination,
+          state.illuminationProgress + deltaSeconds
+        );
+      } else if (!targetIlluminated) {
+        state.illuminationProgress = 0;
+      }
       updateIlluminationHud(requiredIllumination);
-      const objective = results[0] && results[0].hit
-        ? "Collector illuminated. Keep the beam on target until the hold timer is full."
-        : state.level.objective;
-      state.objectiveStatus = results[0] && results[0].hit ? "HOLDING" : "ALIGN BEAM";
+      if (!targetIlluminated) {
+        state.objectiveStatus = litCount > 0
+          ? `${litCount} / ${results.length} ACTIVE`
+          : "ALIGN BEAM";
+      } else if (!conditionMet) {
+        state.objectiveStatus = `WAIT FOR ${state.level.objectiveCondition}`;
+      } else {
+        state.objectiveStatus = "HOLDING";
+      }
+      const objective = !targetIlluminated
+        ? state.level.objective
+        : !conditionMet
+          ? `Collector aligned. Hold steady; progress advances during ${state.level.objectiveCondition}.`
+          : state.level.objectiveMode === "simultaneousHold"
+            ? "Both receivers are lit. Keep both beams on target until the hold timer is full."
+            : "Collector illuminated. Keep the beam on target until the hold timer is full.";
       renderObjectiveStatus();
       const objectiveElement = document.querySelector("#objective-copy");
       if (objectiveElement.textContent !== objective) objectiveElement.textContent = objective;
@@ -551,9 +586,7 @@
   function updatePlayerHint(deltaSeconds) {
     if (!state || state.solved) return;
     const hint = document.querySelector("#player-hint");
-    const hintGoalReached = state.level.requiredIllumination
-      ? state.receiverHits[0]
-      : state.receiverHits.every(Boolean);
+    const hintGoalReached = areObjectiveTargetsReached();
     if (hintGoalReached) {
       state.hintElapsed = 0;
       state.hintIndex = 0;
@@ -600,11 +633,16 @@
     saveProgress();
     const isLast = state.level.id === levels.length;
     document.querySelector("#victory-title").innerHTML = isLast ? "Array <span>restored.</span>" : "Light <span>restored.</span>";
+    const completionSummary = state.level.objectiveMode === "simultaneousHold"
+      ? `Both receivers stayed lit for ${state.level.requiredIllumination} seconds.`
+      : state.level.objectiveCondition
+        ? `The collector stayed illuminated during ${state.level.objectiveCondition} for ${state.level.requiredIllumination} seconds.`
+        : state.level.requiredIllumination
+          ? `The collector stayed illuminated for ${state.level.requiredIllumination} seconds.`
+          : "Both receivers are active.";
     document.querySelector("#victory-copy").textContent = isLast
-      ? "Both receivers are active. The observatory is fully powered."
-      : state.level.requiredIllumination
-        ? `The collector stayed illuminated for ${state.level.requiredIllumination} seconds. Level 2 is now unlocked.`
-        : "The receiver is active. Level 2 is now unlocked.";
+      ? "The final objective is complete. The observatory is fully powered."
+      : `${completionSummary} Level ${state.level.id + 1} is now unlocked.`;
     const nextButton = document.querySelector("#victory-next");
     nextButton.textContent = isLast ? "Play again" : "Continue";
     nextButton.insertAdjacentHTML("beforeend", '<span class="button-arrow">↗</span>');
@@ -819,6 +857,12 @@
       context.closePath();
       context.fill();
     }
+  }
+
+  function areObjectiveTargetsReached() {
+    return state.level.objectiveMode === "simultaneousHold" || !state.level.requiredIllumination
+      ? state.receiverHits.every(Boolean)
+      : Boolean(state.receiverHits[0]);
   }
 
   function drawWindParticles(time) {
@@ -1457,10 +1501,9 @@
 
   function needsAnimation(activeRotation) {
     const movingCollector = state.level.receivers.some((receiver) => receiver.movement && receiver.movement.speed > 0);
-    const hintGoalReached = state.level.requiredIllumination
-      ? state.receiverHits[0]
-      : state.receiverHits.every(Boolean);
-    return settings.motion || activeRotation || pressedKeys.size > 0 ||
+    const hintGoalReached = areObjectiveTargetsReached();
+    const timedObjectiveActive = Boolean(state.level.requiredIllumination) && !state.solved;
+    return settings.motion || timedObjectiveActive || activeRotation || pressedKeys.size > 0 ||
       Boolean(activePointer && activePointer.type === "crank") ||
       state.cranks.some((crank) => crank.activity > .01 || Math.abs(crank.angularVelocity) > .01) ||
       state.mirrors.some((mirror) => Math.abs(mirror.angularVelocity) > .002) ||

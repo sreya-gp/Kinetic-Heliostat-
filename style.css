@@ -97,9 +97,10 @@ h1 span { color: var(--gold-bright); }
 .screen-heading .eyebrow { justify-content: center; }
 .screen-heading h2 { margin: 16px 0 7px; font: 700 45px/1 var(--font-display); letter-spacing: -.035em; }
 .screen-heading h2 span { color: var(--gold-bright); }
-.screen-heading > p { margin-bottom: 0; color: var(--muted); font-size: 12px; }
+.screen-heading > p { margin-bottom: 0; color: var(--muted); font-size: 12px; line-height: 1.65; }
+.screen-heading > p b { color: var(--gold-bright); font-weight: 600; }
 .level-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; width: min(720px, 100%); }
-.level-card { position: relative; min-height: 245px; padding: 22px; overflow: hidden; border: 1px solid var(--line); background: linear-gradient(145deg, rgba(33,42,40,.95), rgba(21,28,28,.98)); text-align: left; cursor: pointer; transition: border-color .2s ease, transform .2s ease, opacity .2s ease; }
+.level-card { position: relative; min-height: 300px; padding: 22px 22px 52px; overflow: hidden; border: 1px solid var(--line); background: linear-gradient(145deg, rgba(33,42,40,.95), rgba(21,28,28,.98)); text-align: left; cursor: pointer; transition: border-color .2s ease, transform .2s ease, opacity .2s ease; }
 .level-card:not(:disabled):hover { border-color: rgba(237,185,95,.58); transform: translateY(-3px); }
 .level-card:disabled { cursor: not-allowed; opacity: .56; }
 .level-card::after { position: absolute; right: -24px; bottom: -76px; width: 190px; height: 190px; content: ""; border: 1px solid rgba(237,185,95,.1); border-radius: 50%; box-shadow: 0 0 0 24px rgba(237,185,95,.02), 0 0 0 49px rgba(237,185,95,.02); }
@@ -112,8 +113,10 @@ h1 span { color: var(--gold-bright); }
 .mini-mirror { width: 27px; height: 4px; background: #b7c3b9; transform: rotate(-28deg); box-shadow: 0 0 8px rgba(237,185,95,.25); }
 .mini-target { width: 16px; height: 16px; border: 1px solid var(--gold); border-radius: 50%; box-shadow: 0 0 12px rgba(237,185,95,.3), inset 0 0 5px rgba(237,185,95,.4); }
 .level-card h3 { margin: 0 0 7px; font: 600 21px var(--font-display); }
-.level-card p { margin-bottom: 0; color: var(--muted); font-size: 11px; }
-.level-launch { position: absolute; right: 22px; bottom: 20px; color: var(--gold); font-size: 16px; }
+.level-card p { margin-bottom: 0; color: var(--muted); font-size: 11px; line-height: 1.55; }
+.level-card .level-objective { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); color: #d3c293; font-size: 10px; }
+.level-card .level-objective b { display: block; margin-bottom: 3px; color: var(--gold); font-size: 8px; letter-spacing: .12em; }
+.level-launch { position: absolute; right: 22px; bottom: 20px; color: var(--gold); font-size: 9px; font-weight: 600; letter-spacing: .08em; }
 .text-button { padding: 9px 0; border: 0; background: transparent; color: #aab1a9; font-size: 11px; cursor: pointer; transition: color .18s ease; }
 .text-button:hover { color: var(--gold-bright); }
 .back-button { align-self: flex-start; margin-top: 28px; }
@@ -291,7 +294,7 @@ kbd { display: inline-grid; min-width: 15px; height: 15px; margin: 0 2px; place-
   .content-screen { min-height: calc(100vh - 95px); padding: 40px 0; }
   .screen-heading h2 { font-size: 38px; }
   .level-grid { grid-template-columns: 1fr; }
-  .level-card { min-height: 215px; }
+  .level-card { min-height: 280px; }
   .instruction-grid { grid-template-columns: 1fr; }
   .info-card { min-height: 150px; }
   .info-card p { max-width: 390px; }

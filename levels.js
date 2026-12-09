@@ -87,6 +87,143 @@
         { x: 0.81, y: 0.16, label: "RECEIVER 01", width: 62, height: 54 },
         { x: 0.81, y: 0.78, label: "RECEIVER 02", width: 62, height: 54 }
       ]
+    },
+    {
+      id: 3,
+      title: "Moving Crosswind",
+      description: "Track a vertically moving receiver while crosswinds build and fade.",
+      objective: "Keep the moving collector illuminated for 3.5 seconds.",
+      requiredIllumination: 3.5,
+      mechanics: {
+        angleMin: -80,
+        angleMax: 80,
+        inertia: 2.6,
+        damping: 1.2,
+        maxAngularSpeed: 1.65,
+        controlStiffness: 7,
+        controlDamping: 3.2,
+        maxControlTorque: 7,
+        crankAcceleration: 8,
+        crankDamping: 2.8,
+        crankMaxSpeed: 7,
+        crankImpulse: 1.8,
+        crankCoupling: 0.55,
+        maxCrankTorque: 3.2,
+        wind: {
+          direction: -1,
+          baseStrength: 0.13,
+          transitionSpeed: 1.6,
+          gust: { probability: 0.035, duration: 3, strength: 0.4, direction: 1 },
+          lull: { probability: 0.025, duration: 3.5, strength: 0.02, direction: 0.2 },
+          calm: { probability: 0.015, duration: 2.5, strength: 0.04, direction: 0.55 }
+        }
+      },
+      sources: [{ x: 0.06, y: 0.22 }],
+      mirrors: [{ x: 0.35, y: 0.47, angle: -0.12 }],
+      receivers: [{
+        x: 0.84,
+        y: 0.43,
+        label: "RECEIVER 01",
+        width: 64,
+        height: 56,
+        movement: {
+          axis: "y",
+          direction: -1,
+          speed: 6,
+          min: 0.37,
+          max: 0.5
+        }
+      }]
+    },
+    {
+      id: 4,
+      title: "Crossed Array",
+      description: "Two beams cross the field. Hold both receivers at once through stronger wind.",
+      objective: "Keep both crossing beams on their receivers for 2 seconds.",
+      objectiveMode: "simultaneousHold",
+      requiredIllumination: 2,
+      mechanics: {
+        angleMin: -80,
+        angleMax: 80,
+        inertia: 2.8,
+        damping: 1.25,
+        maxAngularSpeed: 1.55,
+        controlStiffness: 7,
+        controlDamping: 3.2,
+        maxControlTorque: 7,
+        crankAcceleration: 8,
+        crankDamping: 2.8,
+        crankMaxSpeed: 7,
+        crankImpulse: 1.8,
+        crankCoupling: 0.55,
+        maxCrankTorque: 3.2,
+        wind: {
+          direction: 1,
+          baseStrength: 0.19,
+          transitionSpeed: 1.4,
+          gust: { probability: 0.055, duration: 3.5, strength: 0.5, direction: -1 },
+          lull: { probability: 0.03, duration: 3, strength: 0.025, direction: -0.2 },
+          calm: { probability: 0.02, duration: 2.5, strength: 0.045, direction: -0.6 }
+        }
+      },
+      sources: [{ x: 0.06, y: 0.12 }, { x: 0.06, y: 0.88 }],
+      mirrors: [
+        { x: 0.38, y: 0.34, angle: -0.25 },
+        { x: 0.38, y: 0.66, angle: 0.25 }
+      ],
+      receivers: [
+        { x: 0.84, y: 0.62, label: "RECEIVER 01", width: 62, height: 54 },
+        { x: 0.84, y: 0.38, label: "RECEIVER 02", width: 62, height: 54 }
+      ]
+    },
+    {
+      id: 5,
+      title: "Gust Intercept",
+      description: "Hold a moving target through a gust; the wind is part of the timing challenge.",
+      objective: "Keep the collector illuminated for 2.5 seconds during a GUST.",
+      objectiveMode: "singleHold",
+      objectiveCondition: "GUST",
+      requiredIllumination: 2.5,
+      mechanics: {
+        angleMin: -80,
+        angleMax: 80,
+        inertia: 2.8,
+        damping: 1.3,
+        maxAngularSpeed: 1.5,
+        controlStiffness: 7,
+        controlDamping: 3.2,
+        maxControlTorque: 7,
+        crankAcceleration: 8,
+        crankDamping: 2.8,
+        crankMaxSpeed: 7,
+        crankImpulse: 1.8,
+        crankCoupling: 0.55,
+        maxCrankTorque: 3.2,
+        wind: {
+          direction: -1,
+          baseStrength: 0.1,
+          transitionSpeed: 1.5,
+          gust: { probability: 0.16, duration: 6, strength: 0.38, direction: 1 },
+          lull: { probability: 0.015, duration: 2.5, strength: 0.02, direction: -0.2 },
+          calm: { probability: 0.01, duration: 2, strength: 0.035, direction: 0.45 }
+        }
+      },
+      sources: [{ x: 0.06, y: 0.78 }],
+      mirrors: [{ x: 0.38, y: 0.6, angle: -0.2 }],
+      receivers: [{
+        x: 0.83,
+        y: 0.28,
+        label: "RECEIVER 01",
+        width: 72,
+        height: 60,
+        movement: {
+          axis: "x",
+          direction: 1,
+          speed: 3,
+          min: 0.81,
+          max: 0.87
+        }
+      }]
     }
   ];
 
