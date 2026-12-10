@@ -33,6 +33,7 @@
   const world = { width: 960, height: 540 };
   const mirrorHalfLength = 30;
   const maximumRayDistance = 1500;
+  const maximumFrameDeltaMs = 100;
   const tutorialSteps = [
     {
       title: "Rotate the mirror",
@@ -265,23 +266,36 @@
 
   function loadChallengeStats() {
     const saved = readStoredJson(challengeStatsKey, {});
-    const result = {};
+    const validChallengeIds = new Set(challenges.map((challenge) => challenge.id));
+    const completedChallengeIds = new Set(
+      saved && Array.isArray(saved.completedChallengeIds)
+        ? saved.completedChallengeIds.filter((id) => validChallengeIds.has(id))
+        : []
+    );
+    const result = { completedChallengeIds: Array.from(completedChallengeIds) };
     challenges.forEach((challenge) => {
       const record = saved && saved[challenge.id];
+      const completions = record && Number.isInteger(record.completions) && record.completions >= 0
+        ? record.completions
+        : 0;
+      if (completions > 0) completedChallengeIds.add(challenge.id);
       result[challenge.id] = {
         attempts: record && Number.isInteger(record.attempts) && record.attempts >= 0 ? record.attempts : 0,
-        completions: record && Number.isInteger(record.completions) && record.completions >= 0
-          ? record.completions
-          : 0,
+        completions,
         failures: record && Number.isInteger(record.failures) && record.failures >= 0 ? record.failures : 0,
         bestTimeSeconds: record && Number.isFinite(record.bestTimeSeconds) && record.bestTimeSeconds >= 0
           ? record.bestTimeSeconds
           : null,
         bestMoves: record && Number.isInteger(record.bestMoves) && record.bestMoves >= 0
           ? record.bestMoves
-          : null
+          : null,
+        bestScore: record && Number.isFinite(record.bestScore) && record.bestScore >= 0
+          ? record.bestScore
+          : null,
+        bestMedal: record && isMedalRating(record.bestMedal) ? record.bestMedal : null
       };
     });
+    result.completedChallengeIds = Array.from(completedChallengeIds);
     return result;
   }
 
@@ -1026,51 +1040,109 @@
     const note = document.querySelector("#challenge-lock-note");
     const unlocked = getCampaignSummary().completedAll;
     note.textContent = unlocked
-      ? "Campaign complete. Challenge results are stored separately from your campaign saves."
+      ? `Campaign complete. ${challengeStats.completedChallengeIds.length} / ${challenges.length} challenges completed; results stay separate from campaign saves.`
       : `Complete all ${levels.length} campaign levels in the active save slot to unlock these trials.`;
     grid.replaceChildren();
     challenges.forEach((challenge) => {
       const record = challengeStats[challenge.id];
+      const completed = challengeStats.completedChallengeIds.includes(challenge.id);
       const card = document.createElement("article");
       card.className = "challenge-card";
       const type = document.createElement("span");
       type.className = "challenge-type";
-      type.textContent = challenge.type === "time" ? "TIME TRIAL" : "LIMITED-MOVE TRIAL";
+      type.textContent = {
+        time: "TIME TRIAL",
+        moves: "LIMITED-MOVE TRIAL",
+        wind: "WIND CONTROL",
+        precision: "PRECISION ALIGNMENT"
+      }[challenge.type];
+      const difficulty = document.createElement("span");
+      difficulty.className = `challenge-tier challenge-tier--${challenge.difficulty.toLowerCase()}`;
+      difficulty.textContent = challenge.difficulty;
       const title = document.createElement("h3");
       title.textContent = challenge.title;
       const description = document.createElement("p");
       description.textContent = challenge.description;
+      const rule = document.createElement("p");
+      rule.className = "challenge-rule";
+      if (challenge.type === "time") {
+        rule.textContent = `TIME LIMIT · ${challenge.timeLimitSeconds} seconds`;
+      } else if (challenge.type === "moves") {
+        rule.textContent = `MOVE LIMIT · ${challenge.moveLimit} adjustments`;
+      } else if (challenge.type === "wind") {
+        rule.textContent = `WIND STATE · ${challenge.windCondition} · HOLD ${challenge.holdSeconds.toFixed(1)} seconds`;
+      } else {
+        rule.textContent =
+          `ALIGNMENT · WITHIN ${challenge.alignmentToleranceDegrees}° · HOLD ${challenge.holdSeconds.toFixed(1)} seconds`;
+      }
       const recordLine = document.createElement("div");
       recordLine.className = "challenge-record";
-      const best = challenge.type === "time"
-        ? record.bestTimeSeconds === null
-          ? "Best time: —"
-          : `Best time: ${formatElapsedTime(record.bestTimeSeconds)}`
-        : record.bestMoves === null
-          ? "Fewest moves: —"
-          : `Fewest moves: ${record.bestMoves}`;
-      recordLine.textContent =
-        `${best} · ${record.completions} ${record.completions === 1 ? "completion" : "completions"} · ${record.attempts} attempts`;
+      const status = document.createElement("span");
+      status.textContent = completed
+        ? `COMPLETED · ${record.bestMedal || "BRONZE"} MEDAL`
+        : "NOT COMPLETED";
+      const bestTime = document.createElement("span");
+      bestTime.textContent = record.bestTimeSeconds === null
+        ? "Best time · —"
+        : `Best time · ${formatElapsedTime(record.bestTimeSeconds)}`;
+      const bestResult = document.createElement("span");
+      bestResult.textContent = record.bestScore === null
+        ? "Best score · —"
+        : `Best score · ${record.bestScore.toLocaleString()}`;
+      const attempts = document.createElement("span");
+      attempts.textContent =
+        `${record.completions} ${record.completions === 1 ? "completion" : "completions"} · ${record.attempts} attempts`;
+      recordLine.append(status, bestTime, bestResult, attempts);
       const launch = document.createElement("button");
       launch.className = "menu-button primary-button";
       launch.type = "button";
       launch.disabled = !unlocked;
       launch.textContent = unlocked ? "Start challenge" : "Complete campaign to unlock";
       launch.addEventListener("click", () => startChallenge(challenge.id));
-      card.append(type, title, description, recordLine, launch);
+      card.append(type, difficulty, title, description, rule, recordLine, launch);
       grid.append(card);
     });
   }
 
   function updateChallengeHud() {
     if (!activeChallenge || !state) return;
-    const copy = activeChallenge.type === "time"
-      ? `Elapsed ${formatElapsedTime(state.elapsedSeconds)} · ${state.moves} ${state.moves === 1 ? "move" : "moves"}`
-      : `${state.moves} / ${activeChallenge.moveLimit} moves · ${formatElapsedTime(state.elapsedSeconds)} elapsed`;
+    const copy = activeChallenge.holdSeconds
+      ? `${state.challengeProgress.toFixed(1)} / ${activeChallenge.holdSeconds.toFixed(1)} s held · ${state.moves} moves`
+      : activeChallenge.type === "time"
+        ? `Elapsed ${formatElapsedTime(state.elapsedSeconds)} · ${state.moves} ${state.moves === 1 ? "move" : "moves"}`
+        : `${state.moves} / ${activeChallenge.moveLimit} moves · ${formatElapsedTime(state.elapsedSeconds)} elapsed`;
     document.querySelector("#challenge-hud-copy").textContent = copy;
-    document.querySelector("#challenge-hud-limit").textContent = activeChallenge.type === "time"
-      ? `${Math.max(0, activeChallenge.timeLimitSeconds - state.elapsedSeconds).toFixed(1)} s remaining`
-      : `${activeChallenge.moveLimit - state.moves} ${activeChallenge.moveLimit - state.moves === 1 ? "move" : "moves"} remaining`;
+    const limit = document.querySelector("#challenge-hud-limit");
+    if (activeChallenge.timeLimitSeconds !== null) {
+      limit.textContent = `${Math.max(0, activeChallenge.timeLimitSeconds - state.elapsedSeconds).toFixed(1)} s remaining`;
+    } else {
+      const movesRemaining = activeChallenge.moveLimit - state.moves;
+      limit.textContent = `${movesRemaining} ${movesRemaining === 1 ? "move" : "moves"} remaining`;
+    }
+    const progress = document.querySelector("#challenge-progress");
+    const hasHoldObjective = activeChallenge.holdSeconds > 0;
+    progress.hidden = !hasHoldObjective;
+    if (hasHoldObjective) {
+      const value = Math.min(state.challengeProgress, activeChallenge.holdSeconds);
+      const percentage = value / activeChallenge.holdSeconds * 100;
+      document.querySelector("#challenge-progress-fill").style.width = `${percentage}%`;
+      progress.setAttribute("aria-valuemax", activeChallenge.holdSeconds.toFixed(1));
+      progress.setAttribute("aria-valuenow", value.toFixed(1));
+      progress.setAttribute("aria-label", activeChallenge.type === "wind"
+        ? `${activeChallenge.windCondition} hold progress`
+        : "Precision alignment hold progress");
+    }
+  }
+
+  function calculateChallengeMedal(challenge, elapsedSeconds, moves) {
+    const targets = challenge.medalTargets;
+    if (elapsedSeconds <= targets.gold.timeSeconds && moves <= targets.gold.moves) return "GOLD";
+    if (elapsedSeconds <= targets.silver.timeSeconds && moves <= targets.silver.moves) return "SILVER";
+    return "BRONZE";
+  }
+
+  function calculateChallengeScore(elapsedSeconds, moves) {
+    return Math.max(0, 10000 - Math.round(elapsedSeconds * 100) - moves * 100);
   }
 
   function finishChallenge(success, reason) {
@@ -1080,14 +1152,27 @@
     renderObjectiveStatus();
     const record = challengeStats[activeChallenge.id];
     let statsSaved = true;
+    const elapsedSeconds = state.elapsedSeconds;
+    const moves = state.moves;
+    const medal = success ? calculateChallengeMedal(activeChallenge, elapsedSeconds, moves) : null;
+    const score = success ? calculateChallengeScore(elapsedSeconds, moves) : 0;
+    let newBestScore = false;
     if (success) {
       record.completions += 1;
       record.bestTimeSeconds = record.bestTimeSeconds === null
-        ? state.elapsedSeconds
-        : Math.min(record.bestTimeSeconds, state.elapsedSeconds);
+        ? elapsedSeconds
+        : Math.min(record.bestTimeSeconds, elapsedSeconds);
       record.bestMoves = record.bestMoves === null
-        ? state.moves
-        : Math.min(record.bestMoves, state.moves);
+        ? moves
+        : Math.min(record.bestMoves, moves);
+      newBestScore = record.bestScore === null || score > record.bestScore;
+      record.bestScore = newBestScore ? score : record.bestScore;
+      if (!record.bestMedal || medalRanks[medal] > medalRanks[record.bestMedal]) {
+        record.bestMedal = medal;
+      }
+      if (!challengeStats.completedChallengeIds.includes(activeChallenge.id)) {
+        challengeStats.completedChallengeIds.push(activeChallenge.id);
+      }
       playSound("complete");
     } else {
       record.failures += 1;
@@ -1101,9 +1186,21 @@
     document.querySelector("#challenge-result-copy").textContent =
       `${reason}${statsSaved ? "" : " This result could not be saved to browser storage."}`;
     document.querySelector("#challenge-result-stats").textContent =
-      `${formatElapsedTime(state.elapsedSeconds)} · ${state.moves} ${state.moves === 1 ? "move" : "moves"}`;
+      `${formatElapsedTime(elapsedSeconds)} · ${moves} ${moves === 1 ? "move" : "moves"} · ${score.toLocaleString()} points`;
+    const medalDisplay = document.querySelector("#challenge-result-medal");
+    medalDisplay.hidden = !success;
+    if (success) {
+      document.querySelector("#challenge-result-medal-name").textContent = `${medal} MEDAL`;
+      document.querySelector("#challenge-result-medal-name").className =
+        `challenge-medal-name challenge-medal-name--${medal.toLowerCase()}`;
+      document.querySelector("#challenge-result-achievement").textContent =
+        `${newBestScore ? "New personal high score. " : ""}` +
+        `${challengeStats.completedChallengeIds.length} / ${challenges.length} challenges completed.`;
+    } else {
+      document.querySelector("#challenge-result-achievement").textContent =
+        "No medal this attempt. Adjust your approach and try again.";
+    }
     document.querySelector("#challenge-retry").textContent = "Retry challenge";
-    document.querySelector("#challenge-retry").onclick = () => startChallenge(activeChallenge.id);
     cancelAnimationFrame(animationFrame);
     animationFrame = 0;
     challengeResultOverlay.hidden = false;
@@ -1137,8 +1234,12 @@
     persistCampaignPlayTime();
     clearActiveInput();
     activeChallenge = challenge;
+    const windConfiguration = activeChallenge && activeChallenge.windConfiguration
+      ? activeChallenge.windConfiguration
+      : level.mechanics.wind;
     state = {
       level,
+      windConfiguration,
       mirrors: level.mirrors.map((mirror) => ({
         ...mirror,
         angle: mirror.angle,
@@ -1159,7 +1260,7 @@
         activity: 0,
         held: false
       })),
-      wind: physics.createWindState(level.mechanics.wind),
+      wind: physics.createWindState(windConfiguration),
       lastWindCondition: "NORMAL",
       receiverHits: level.receivers.map(() => false),
       selectedMirror: 0,
@@ -1171,8 +1272,12 @@
       elapsedSeconds: 0,
       campaignTimeSavedSeconds: 0,
       campaignTimeLastAttemptSeconds: 0,
+      challengeProgress: 0,
       moves: 0
     };
+    if (activeChallenge && activeChallenge.windCondition) {
+      physics.setWindCondition(state.wind, windConfiguration, activeChallenge.windCondition);
+    }
     if (activeChallenge) {
       challengeStats[activeChallenge.id].attempts += 1;
       saveChallengeStats();
@@ -1424,6 +1529,16 @@
     });
   }
 
+  function getAlignmentErrorDegrees(result) {
+    if (!result.mirrorHit) return Infinity;
+    const targetDirection = physics.normalize(
+      physics.subtract(toWorld(result.receiver), result.mirrorHit.point)
+    );
+    if (physics.magnitude(targetDirection) === 0) return Infinity;
+    const cosine = Math.max(-1, Math.min(1, physics.dot(result.reflectedDirection, targetDirection)));
+    return physics.radiansToDegrees(Math.acos(cosine));
+  }
+
   function evaluateLevel(deltaSeconds = 0) {
     if (!state || state.solved) return;
     const results = beamStates();
@@ -1434,6 +1549,44 @@
       state.receiverHits[index] = result.hit;
     });
     updateCollectorHud(results);
+
+    if (activeChallenge && activeChallenge.holdSeconds > 0) {
+      const allReceiversLit = results.length > 0 && results.every((result) => result.hit);
+      let objectiveReached = allReceiversLit;
+      if (activeChallenge.type === "wind") {
+        objectiveReached = allReceiversLit && state.wind.condition === activeChallenge.windCondition;
+        state.objectiveStatus = objectiveReached
+          ? `HOLDING ${activeChallenge.windCondition}`
+          : allReceiversLit
+            ? `WAIT FOR ${activeChallenge.windCondition}`
+            : "ALIGN BOTH BEAMS";
+      } else {
+        const aligned = allReceiversLit && results.every(
+          (result) => getAlignmentErrorDegrees(result) <= activeChallenge.alignmentToleranceDegrees
+        );
+        objectiveReached = aligned;
+        state.objectiveStatus = aligned ? "PRECISION HOLD" : "REFINE ALIGNMENT";
+      }
+
+      state.challengeProgress = objectiveReached
+        ? Math.min(activeChallenge.holdSeconds, state.challengeProgress + deltaSeconds)
+        : 0;
+      renderObjectiveStatus();
+      const objectiveElement = document.querySelector("#objective-copy");
+      const objective = activeChallenge.type === "wind"
+        ? objectiveReached
+          ? `Both receivers are lit. Hold through the ${activeChallenge.windCondition.toLowerCase()} for ${activeChallenge.holdSeconds} seconds.`
+          : allReceiversLit
+            ? `Both receivers are aligned. Hold until the wind reaches ${activeChallenge.windCondition}.`
+            : `Align both receivers, then hold during the ${activeChallenge.windCondition.toLowerCase()}.`
+        : objectiveReached
+          ? `Both reflections are within ${activeChallenge.alignmentToleranceDegrees}°. Hold steady for ${activeChallenge.holdSeconds} seconds.`
+          : `Align both reflected beams within ${activeChallenge.alignmentToleranceDegrees}° of their receivers.`;
+      if (objectiveElement.textContent !== objective) objectiveElement.textContent = objective;
+      updateChallengeHud();
+      if (state.challengeProgress >= activeChallenge.holdSeconds) completeLevel();
+      return;
+    }
 
     const requiredIllumination = state.level.requiredIllumination || 0;
     if (requiredIllumination > 0) {
@@ -1565,7 +1718,12 @@
   function completeLevel() {
     if (!state || state.solved) return;
     if (activeChallenge) {
-      finishChallenge(true, "Both receivers are illuminated.");
+      const completionMessage = activeChallenge.type === "wind"
+        ? `Both receivers stayed lit during the ${activeChallenge.windCondition.toLowerCase()}.`
+        : activeChallenge.type === "precision"
+          ? `Both reflections held within ${activeChallenge.alignmentToleranceDegrees}° alignment.`
+          : "Both receivers were illuminated.";
+      finishChallenge(true, completionMessage);
       return;
     }
     state.solved = true;
@@ -2364,7 +2522,9 @@
 
   function updateGame(time) {
     if (!state) return;
-    const elapsed = lastFrameTime ? Math.max(0, time - lastFrameTime) : 16;
+    const elapsed = lastFrameTime
+      ? Math.min(maximumFrameDeltaMs, Math.max(0, time - lastFrameTime))
+      : 16;
     const elapsedSeconds = elapsed / 1000;
     const controlDeltaSeconds = Math.min(elapsedSeconds, .05);
     lastFrameTime = time;
@@ -2421,7 +2581,7 @@
     const maximumControlTorque = mechanics.maxControlTorque || 7;
 
     for (let step = 0; step < steps; step += 1) {
-      physics.updateWindState(state.wind, mechanics.wind, stepSeconds);
+      physics.updateWindState(state.wind, state.windConfiguration, stepSeconds);
       if (state.wind.condition !== state.lastWindCondition) {
         if (state.wind.condition === "GUST") playSound("gust");
         state.lastWindCondition = state.wind.condition;

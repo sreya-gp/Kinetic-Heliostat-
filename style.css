@@ -151,13 +151,27 @@ h1 span { color: var(--gold-bright); }
 .challenge-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .challenge-card { min-height: 230px; }
 .challenge-type { margin-bottom: 12px; color: var(--gold); font-size: 8px; font-weight: 600; letter-spacing: .15em; }
+.challenge-tier { align-self: flex-start; margin: -5px 0 9px; padding: 4px 7px; border: 1px solid var(--line); color: #c8d0c8; font-size: 8px; font-weight: 600; letter-spacing: .12em; }
+.challenge-tier--easy { border-color: rgba(145,200,186,.38); }
+.challenge-tier--medium { border-color: rgba(237,185,95,.38); }
+.challenge-tier--hard { border-color: rgba(214,137,111,.45); }
+.challenge-rule { color: #e0c58f !important; font-size: 8px !important; font-weight: 600; letter-spacing: .06em; }
 .challenge-card .challenge-record { display: grid; gap: 4px; margin: 12px 0; color: #c3cabe; font-size: 9px; }
+.challenge-card .challenge-record span:first-child { color: var(--teal); font-weight: 600; }
 .challenge-hud { display: grid; gap: 4px; margin: 10px 0; padding: 10px; border: 1px solid rgba(237,185,95,.35); background: rgba(160,115,49,.09); color: #c6c9bf; font-size: 9px; line-height: 1.5; }
 .challenge-hud b { color: var(--gold-bright); font-size: 8px; letter-spacing: .14em; }
 .challenge-hud strong { color: #fff0cf; }
+.challenge-progress { height: 7px; overflow: hidden; border: 1px solid rgba(237,185,95,.32); background: rgba(4,9,10,.62); }
+.challenge-progress span { display: block; width: 0; height: 100%; background: linear-gradient(90deg, #9d7747, #f1d59c); transition: width .12s linear; }
 .challenge-result-overlay { z-index: 6; }
 .challenge-result-panel { border-color: rgba(145,200,186,.38); }
 .challenge-result-stats { margin: 0 0 16px; padding: 12px; border: 1px solid var(--line); color: var(--gold-bright); font: 600 16px var(--font-display); }
+.challenge-result-medal { display: flex; justify-content: center; margin: 0 0 10px; }
+.challenge-medal-name { padding: 7px 12px; border: 1px solid var(--line); font-size: 10px; font-weight: 700; letter-spacing: .14em; }
+.challenge-medal-name--gold { border-color: rgba(237,185,95,.65); color: #ffe4a3; }
+.challenge-medal-name--silver { border-color: rgba(196,207,207,.55); color: #e4eeee; }
+.challenge-medal-name--bronze { border-color: rgba(196,137,98,.6); color: #e5b18a; }
+.challenge-result-achievement { margin: 0 0 16px; color: var(--muted); font-size: 10px; line-height: 1.6; }
 .back-button { align-self: flex-start; margin-top: 28px; }
 .back-button span { margin-right: 9px; color: var(--gold); }
 

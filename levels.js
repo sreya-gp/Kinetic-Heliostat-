@@ -248,24 +248,173 @@
   ];
 
   window.KineticLevels = Object.freeze(levels);
+  const challengeWind = (strength, direction) => ({
+    direction,
+    baseStrength: 0.08,
+    transitionSpeed: 1.5,
+    gust: { probability: 0, duration: 180, strength, direction },
+    lull: { probability: 0, duration: 180, strength: 0.015, direction: -direction },
+    calm: { probability: 0, duration: 180, strength: 0.03, direction }
+  });
+  const stillWind = {
+    direction: 1,
+    baseStrength: 0,
+    transitionSpeed: 2,
+    gust: { probability: 0, duration: 180, strength: 0, direction: 1 },
+    lull: { probability: 0, duration: 180, strength: 0, direction: 1 },
+    calm: { probability: 0, duration: 180, strength: 0, direction: 1 }
+  };
+
   window.KineticChallenges = Object.freeze([
+    {
+      id: "solar-sprint-easy",
+      title: "Solar Sprint",
+      type: "time",
+      difficulty: "EASY",
+      levelId: 2,
+      timeLimitSeconds: 60,
+      moveLimit: null,
+      description: "Light both receivers before the 60-second clock runs out.",
+      medalTargets: { gold: { timeSeconds: 20, moves: 2 }, silver: { timeSeconds: 40, moves: 4 } }
+    },
     {
       id: "solar-sprint",
       title: "Solar Sprint",
       type: "time",
+      difficulty: "MEDIUM",
       levelId: 2,
       timeLimitSeconds: 45,
       moveLimit: null,
-      description: "Light both receivers in the Dual Light array before the 45-second clock runs out."
+      description: "Light both receivers before the 45-second clock runs out.",
+      medalTargets: { gold: { timeSeconds: 15, moves: 2 }, silver: { timeSeconds: 30, moves: 4 } }
+    },
+    {
+      id: "solar-sprint-hard",
+      title: "Solar Sprint",
+      type: "time",
+      difficulty: "HARD",
+      levelId: 2,
+      timeLimitSeconds: 30,
+      moveLimit: null,
+      description: "Light both receivers before the 30-second clock runs out.",
+      medalTargets: { gold: { timeSeconds: 12, moves: 2 }, silver: { timeSeconds: 22, moves: 3 } }
+    },
+    {
+      id: "precision-array-easy",
+      title: "Precision Array",
+      type: "moves",
+      difficulty: "EASY",
+      levelId: 2,
+      timeLimitSeconds: null,
+      moveLimit: 4,
+      description: "Synchronize both receivers using no more than 4 mirror adjustments.",
+      medalTargets: { gold: { timeSeconds: 20, moves: 2 }, silver: { timeSeconds: 40, moves: 3 } }
     },
     {
       id: "precision-array",
       title: "Precision Array",
       type: "moves",
+      difficulty: "MEDIUM",
       levelId: 2,
       timeLimitSeconds: null,
       moveLimit: 3,
-      description: "Synchronize both receivers using no more than 3 mirror adjustments."
+      description: "Synchronize both receivers using no more than 3 mirror adjustments.",
+      medalTargets: { gold: { timeSeconds: 25, moves: 2 }, silver: { timeSeconds: 45, moves: 3 } }
+    },
+    {
+      id: "precision-array-hard",
+      title: "Precision Array",
+      type: "moves",
+      difficulty: "HARD",
+      levelId: 2,
+      timeLimitSeconds: null,
+      moveLimit: 2,
+      description: "Synchronize both receivers using only 2 mirror adjustments.",
+      medalTargets: { gold: { timeSeconds: 30, moves: 2 }, silver: { timeSeconds: 60, moves: 2 } }
+    },
+    {
+      id: "gustline-control-easy",
+      title: "Gustline Control",
+      type: "wind",
+      difficulty: "EASY",
+      levelId: 2,
+      timeLimitSeconds: 90,
+      moveLimit: null,
+      windCondition: "GUST",
+      windConfiguration: challengeWind(0.14, 1),
+      holdSeconds: 1.5,
+      description: "Hold both receivers in the light through a gentle gust for 1.5 seconds.",
+      medalTargets: { gold: { timeSeconds: 30, moves: 3 }, silver: { timeSeconds: 55, moves: 4 } }
+    },
+    {
+      id: "gustline-control",
+      title: "Gustline Control",
+      type: "wind",
+      difficulty: "MEDIUM",
+      levelId: 2,
+      timeLimitSeconds: 105,
+      moveLimit: null,
+      windCondition: "GUST",
+      windConfiguration: challengeWind(0.22, -1),
+      holdSeconds: 2.5,
+      description: "Counter a crosswind gust and keep both receivers lit for 2.5 seconds.",
+      medalTargets: { gold: { timeSeconds: 40, moves: 3 }, silver: { timeSeconds: 70, moves: 4 } }
+    },
+    {
+      id: "gustline-control-hard",
+      title: "Gustline Control",
+      type: "wind",
+      difficulty: "HARD",
+      levelId: 2,
+      timeLimitSeconds: 120,
+      moveLimit: null,
+      windCondition: "GUST",
+      windConfiguration: challengeWind(0.3, 1),
+      holdSeconds: 3.5,
+      description: "Steady both heliostats against a strong gust for 3.5 seconds.",
+      medalTargets: { gold: { timeSeconds: 50, moves: 3 }, silver: { timeSeconds: 85, moves: 4 } }
+    },
+    {
+      id: "precision-alignment-easy",
+      title: "Precision Alignment",
+      type: "precision",
+      difficulty: "EASY",
+      levelId: 2,
+      timeLimitSeconds: 90,
+      moveLimit: null,
+      alignmentToleranceDegrees: 12,
+      holdSeconds: 1,
+      windConfiguration: stillWind,
+      description: "Keep both reflected beams within 12° of their receivers for 1 second.",
+      medalTargets: { gold: { timeSeconds: 30, moves: 3 }, silver: { timeSeconds: 55, moves: 4 } }
+    },
+    {
+      id: "precision-alignment",
+      title: "Precision Alignment",
+      type: "precision",
+      difficulty: "MEDIUM",
+      levelId: 2,
+      timeLimitSeconds: 120,
+      moveLimit: null,
+      alignmentToleranceDegrees: 6,
+      holdSeconds: 1.5,
+      windConfiguration: stillWind,
+      description: "Fine-tune both reflections to within 6° and hold for 1.5 seconds.",
+      medalTargets: { gold: { timeSeconds: 40, moves: 3 }, silver: { timeSeconds: 75, moves: 4 } }
+    },
+    {
+      id: "precision-alignment-hard",
+      title: "Precision Alignment",
+      type: "precision",
+      difficulty: "HARD",
+      levelId: 2,
+      timeLimitSeconds: 150,
+      moveLimit: null,
+      alignmentToleranceDegrees: 3,
+      holdSeconds: 2,
+      windConfiguration: stillWind,
+      description: "Align both reflections within 3° and maintain the aim for 2 seconds.",
+      medalTargets: { gold: { timeSeconds: 55, moves: 3 }, silver: { timeSeconds: 100, moves: 4 } }
     }
   ]);
 })();

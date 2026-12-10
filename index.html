@@ -265,6 +265,9 @@
             <b id="challenge-hud-title">CHALLENGE</b>
             <span id="challenge-hud-copy"></span>
             <strong id="challenge-hud-limit"></strong>
+            <div class="challenge-progress" id="challenge-progress" role="progressbar" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0" aria-label="Challenge objective progress" hidden>
+              <span id="challenge-progress-fill"></span>
+            </div>
           </div>
           <aside class="player-hint" id="player-hint" role="status" aria-live="polite" hidden>
             <b>TIP</b>
@@ -343,6 +346,10 @@
       <h2 id="challenge-result-title">Challenge <span>complete.</span></h2>
       <p id="challenge-result-copy"></p>
       <div class="challenge-result-stats" id="challenge-result-stats"></div>
+      <div class="challenge-result-medal" id="challenge-result-medal" hidden>
+        <span id="challenge-result-medal-name" class="challenge-medal-name">BRONZE MEDAL</span>
+      </div>
+      <p class="challenge-result-achievement" id="challenge-result-achievement"></p>
       <div class="victory-actions">
         <button class="menu-button primary-button" id="challenge-retry" type="button">Retry challenge</button>
         <button class="text-button" data-screen="challenge">Challenge selection</button>
